@@ -1,0 +1,354 @@
+---
+name: Fork image
+
+# Publishes a fork's branch to ghcr.io/<owner>/armada:<branch> with a disk image
+# whose bootc origin is that tag, so installs update from the fork. Packages the
+# branch does not change come from upstream. Never runs in armada-os/armada.
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - staging
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BASE_IMAGE: "quay.io/fedora/fedora-bootc:44"
+  IMAGE_DESC: "Armada: a gaming-focused, SteamOS-like Fedora bootc image for ARM64 handhelds"
+  UPSTREAM_PKG: "ghcr.io/armada-os/armada/pkg"
+  UPSTREAM_CACHE: "ghcr.io/armada-os/armada/buildcache"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve packages
+    if: github.repository != 'armada-os/armada'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      refs: ${{ steps.resolve.outputs.refs }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      tag: ${{ steps.tag.outputs.tag }}
+      registry: ${{ steps.tag.outputs.registry }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME//\//-}"
+          if ! [[ "${tag}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Branch ${GITHUB_REF_NAME} cannot be used as a container tag."
+            exit 1
+          fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "registry=ghcr.io/${owner}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install skopeo
+        run: command -v skopeo >/dev/null || { sudo apt-get update && sudo apt-get install -y skopeo; }
+
+      - name: Resolve what this branch has to build
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWN_PKG: ${{ steps.tag.outputs.registry }}/armada/pkg
+        run: |
+          set -euo pipefail
+          echo "${GH_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          matrix='[]'
+          refs=""
+          for dir in packages/*/; do
+            pkg="$(basename "${dir}")"
+            [ -f "${dir}/build.sh" ] || continue
+            [ ! -f "${dir}/RELEASE.env" ] || continue
+            hash="$(packages/package-hash.sh "${pkg}")"
+            var="$(printf '%s' "${pkg}" | tr '[:lower:]-' '[:upper:]_')_REF"
+            ref=""
+            for candidate in "${UPSTREAM_PKG}/${pkg}:${hash}" "${OWN_PKG}/${pkg}:${hash}"; do
+              if skopeo inspect --raw "docker://${candidate}" >/dev/null 2>&1; then
+                ref="${candidate}"
+                break
+              fi
+            done
+            if [ -n "${ref}" ]; then
+              echo "::notice::${pkg} reused (${ref})"
+            else
+              ref="${OWN_PKG}/${pkg}:${hash}"
+              echo "::notice::${pkg} changed by this branch, building it (${hash})"
+              case "${pkg}" in
+                mesa-android|lepton|mesa-x86) runner=ubuntu-24.04 ;;
+                *)                            runner=ubuntu-24.04-arm ;;
+              esac
+              matrix="$(jq -c --arg p "${pkg}" --arg r "${runner}" --arg h "${hash}" --arg ref "${ref}" \
+                '. + [{package:$p, runner:$r, hash:$h, ref:$ref}]' <<<"${matrix}")"
+            fi
+            refs="${refs}${var}=${ref}"$'\n'
+          done
+
+          expected=$(grep -c '^ARG [A-Z0-9_]*_REF$' Containerfile)
+          got=$(printf '%s' "${refs}" | grep -c '_REF=')
+          if [ "${expected}" -ne "${got}" ]; then
+            echo "::error::Containerfile wants ${expected} package refs, resolved ${got}"
+            exit 1
+          fi
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "refs<<PKG_REFS_EOF"
+            printf '%s' "${refs}"
+            echo "PKG_REFS_EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+  packages:
+    name: ${{ matrix.package }}
+    needs: resolve
+    if: needs.resolve.outputs.matrix != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install container tools
+        run: |
+          set -euxo pipefail
+          need=""
+          for t in buildah skopeo; do
+            command -v "$t" >/dev/null || need="$need $t"
+          done
+          # Runner crun mismatches podman ("crun: unknown version specified").
+          command -v runc >/dev/null || need="$need runc"
+          [ -z "$need" ] || { sudo apt-get update && sudo apt-get install -y $need; }
+          mkdir -p ~/.config/containers
+          printf '[engine]\nruntime = "runc"\n' > ~/.config/containers/containers.conf
+
+      - name: Resolve builder images
+        run: |
+          set -euo pipefail
+          source packages/toolchain.env
+          source packages/mesa-x86/BASE.env
+          echo "BUILDER_IMAGE=${BUILDER_IMAGE}" >> "${GITHUB_ENV}"
+          echo "GUEST_BUILDER_IMAGE=${GUEST_BUILDER_IMAGE}" >> "${GITHUB_ENV}"
+
+      - name: Build and publish
+        env:
+          PACKAGE: ${{ matrix.package }}
+          REF: ${{ matrix.ref }}
+        run: |
+          set -euxo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          buildah build \
+            -f packages/Containerfile \
+            --target "out-${PACKAGE}" \
+            --layers \
+            --cache-from "${UPSTREAM_CACHE}/${PACKAGE}" \
+            --build-arg "BUILDER_IMAGE=${BUILDER_IMAGE}" \
+            --build-arg "GUEST_BUILDER_IMAGE=${GUEST_BUILDER_IMAGE}" \
+            -t "${REF}" \
+            packages/
+          buildah push "${REF}"
+
+  image:
+    name: Image and disk
+    needs: [resolve, packages]
+    if: >-
+      !cancelled() &&
+      needs.resolve.result == 'success' &&
+      (needs.packages.result == 'success' || needs.packages.result == 'skipped')
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.resolve.outputs.registry }}/armada
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install container tools
+        run: |
+          set -euxo pipefail
+          need=""
+          for t in buildah jq skopeo; do
+            command -v "$t" >/dev/null || need="$need $t"
+          done
+          command -v runc >/dev/null || need="$need runc"
+          [ -z "$need" ] || { sudo apt-get update && sudo apt-get install -y $need; }
+          mkdir -p ~/.config/containers
+          printf '[engine]\nruntime = "runc"\n' > ~/.config/containers/containers.conf
+
+      - name: Require native OverlayFS
+        run: |
+          set -euxo pipefail
+          buildah info --storage-opt=overlay.mount_program= |
+            jq -e '.store.GraphStatus["Native Overlay Diff"] == "true"'
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
+
+      - name: Write package refs
+        run: |
+          printf '%s' '${{ needs.resolve.outputs.refs }}' > "${RUNNER_TEMP}/package-refs.env"
+          cat "${RUNNER_TEMP}/package-refs.env"
+
+      - name: Get image version
+        id: version
+        run: |
+          echo "created=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)" >> $GITHUB_OUTPUT
+          echo "version=$(TZ=America/New_York date +%Y%m%d).$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Generate image metadata
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: metadata
+        with:
+          tags: |
+            type=raw,value=${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
+            org.opencontainers.image.created=${{ steps.version.outputs.created }}
+            org.opencontainers.image.description=${{ env.IMAGE_DESC }}
+            org.opencontainers.image.licenses=GPL-2.0-or-later
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=armada
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            containers.bootc=1
+          sep-tags: " "
+          sep-annotations: " "
+
+      - name: Prepare Chunkah config
+        id: chunkah_config
+        env:
+          METADATA_JSON: ${{ steps.metadata.outputs.json }}
+        run: |
+          set -euo pipefail
+          base_digest=$(skopeo inspect --override-arch arm64 --format '{{.Digest}}' \
+            "docker://${BASE_IMAGE}")
+          base_image="${BASE_IMAGE%:*}@${base_digest}"
+          config=$(skopeo inspect --override-arch arm64 --config \
+            "docker://${base_image}" |
+            jq -c --argjson metadata "${METADATA_JSON}" '
+              .config |
+              .Labels = ((.Labels // {}) + ($metadata.labels // {})) |
+              del(.Labels["ostree.commit"]) |
+              del(.Labels["ostree.final-diffid"])')
+          printf '%s\n' "${config}" > "${RUNNER_TEMP}/chunkah-config.json"
+          echo "base_image=${base_image}" >> "${GITHUB_OUTPUT}"
+          echo "config=${config}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build container image
+        uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+        with:
+          containerfiles: |
+            ./Containerfile
+          image: armada
+          tags: fork-build
+          labels: ${{ steps.metadata.outputs.labels }}
+          build-args: |
+            ARMADA_VERSION=${{ steps.version.outputs.version }}
+            BASE_IMAGE=${{ steps.chunkah_config.outputs.base_image }}
+            CHUNKAH_CONFIG_STR=${{ steps.chunkah_config.outputs.config }}
+          # armada-rootfs is consumed through RUN --mount, so retain otherwise-unused stages.
+          extra-args: |
+            --build-arg-file=${{ runner.temp }}/package-refs.env
+            --skip-unused-stages=false
+            --target=chunkah
+            --volume=${{ runner.temp }}:/run/src
+            --security-opt=label=disable
+            --storage-opt=overlay.mount_program=
+          oci: false
+
+      - name: Validate Chunkah output
+        run: ./.github/scripts/validate-chunkah-output.sh pr
+
+      - name: Push the image
+        id: push
+        run: |
+          set -euxo pipefail
+          n=0
+          until skopeo copy "oci:${RUNNER_TEMP}/chunked" "docker://${IMAGE}:${TAG}"; do
+            n=$((n + 1)); [ "${n}" -ge 3 ] && exit 1; sleep 15
+          done
+          digest=$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:${TAG}")
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "### Image"
+            echo '```'
+            echo "${IMAGE}:${TAG}@${digest}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      # Free build space removes just, so just is installed after it.
+      - name: Free build space
+        uses: ublue-os/remove-unwanted-software@cc0becac701cf642c8f0a6613bbdaf5dc36b259e # v9
+        with:
+          remove-codeql: true
+
+      - name: Install disk build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends containernetworking-plugins
+
+      - name: Install just
+        uses: ublue-os/just-action@30ab4659369934b65b655bf8d2fa4ddd6547d384 # v3
+
+      - name: Build disk image
+        env:
+          ARMADA_IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euxo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          JUST_BIN=$(command -v just)
+          sudo git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          # From the pushed image, so the installed system's bootc origin is the fork's tag.
+          sudo env PATH="${PATH}" ARMADA_IMAGE_DIGEST="${ARMADA_IMAGE_DIGEST}" \
+            "${JUST_BIN}" disk "${IMAGE}" "${TAG}"
+          sudo chown -R "$(id -u):$(id -g)" output
+
+      - name: Prepare disk image
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(output/armada-*.img.gz)
+          if [ "${#images[@]}" -ne 1 ] || [ ! -s "${images[0]}" ]; then
+            echo "::error::Expected exactly one nonempty disk image in output/."
+            exit 1
+          fi
+          filename="${images[0]##*/}"
+          (cd output && sha256sum "${filename}" > "${filename}.sha256")
+          {
+            echo "### Disk image"
+            echo "\`${filename}\` ($(du -h "output/${filename}" | cut -f1)), updates from \`${IMAGE}:${TAG}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: armada-disk-${{ env.TAG }}
+          path: |
+            output/armada-*.img.gz
+            output/armada-*.img.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
