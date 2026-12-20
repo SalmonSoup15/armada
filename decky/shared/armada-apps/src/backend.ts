@@ -1,5 +1,5 @@
 import { call } from "@decky/api";
-import type { AndroidPage, Catalog, Job, LaunchSpec, Status, Updates } from "./types";
+import type { AndroidPage, AntiCheatStatus, Catalog, EpicLibrary, Job, LaunchSpec, Status, Updates } from "./types";
 
 export const getCatalog = () => call<[], Catalog>("get_catalog");
 export const getStatus = () => call<[], Status>("get_status");
@@ -24,3 +24,5 @@ export const switchToDesktop = () => call<[], void>("switch_to_desktop");
 export const searchAndroid = (query: string, page?: AndroidPage, category?: string) =>
   call<[string, AndroidPage | null, string | null], { ids: string[]; pages: AndroidPage[] }>("search_android", query, page ?? null, category ?? null);
 export const importAndroid = (path: string) => call<[string], string>("import_android", path);
+export const epicLibrary = () => call<[], EpicLibrary>("epic_library");
+export const setAntiCheat = (enabled: boolean) => call<[boolean], AntiCheatStatus>("set_anti_cheat", enabled);

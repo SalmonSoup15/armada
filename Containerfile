@@ -37,6 +37,7 @@ ARG ARMADA_SPLASH_REF
 ARG ARMADA_LOGOS_REF
 ARG OPENABL_UPDATER_REF
 ARG ARMADA_RGB_REF
+ARG FEX_EAC_REF
 ARG ARMADA_SSC_REF
 ARG DTBLOADER_REF
 ARG UMTP_RESPONDER_REF
@@ -46,6 +47,8 @@ FROM ${STEAM_BOOTSTRAP_REF} AS steam-bootstrap
 FROM ${FEX_REF} AS fex
 
 FROM ${FEX_ROOTFS_ARCHLINUX_REF} AS fex-rootfs-archlinux
+
+FROM ${FEX_EAC_REF} AS fex-eac
 
 FROM ${MESA_REF} AS mesa
 
@@ -145,6 +148,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=bind,from=steam-bootstrap,source=/steam-bootstrap,target=/packages/steam-bootstrap \
     --mount=type=bind,from=fex,source=/rpms,target=/packages/fex \
     --mount=type=bind,from=fex-rootfs-archlinux,source=/rpms,target=/packages/fex-rootfs-archlinux \
+    --mount=type=bind,from=fex-eac,source=/,target=/packages/fex-eac \
     --mount=type=bind,from=mesa,source=/rpms,target=/packages/mesa \
     --mount=type=bind,from=mangohud,source=/rpms,target=/packages/mangohud \
     --mount=type=bind,from=gamescope,source=/rpms,target=/packages/gamescope \

@@ -265,6 +265,14 @@ RUN ./build.sh && /src/scrub-scratch.sh
 FROM scratch AS out-fex
 COPY --from=pkg-fex /work/out/ /rpms/
 
+FROM builder-base AS pkg-fex-eac
+COPY fex-eac/ /work/
+WORKDIR /work
+RUN ./build.sh && /src/scrub-scratch.sh
+
+FROM scratch AS out-fex-eac
+COPY --from=pkg-fex-eac /work/out/ /
+
 FROM builder-base AS pkg-fex-rootfs-archlinux
 COPY fex-rootfs-archlinux/ /work/
 WORKDIR /work

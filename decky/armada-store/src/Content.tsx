@@ -2,7 +2,7 @@ import { FileSelectionType, openFilePicker } from "@decky/api";
 import { Button, ButtonItem, Focusable, GamepadButton, PanelSection, PanelSectionRow, TextField } from "@decky/ui";
 import { useState } from "react";
 import * as backend from "./armada-apps/backend";
-import { addIcon, searchIcon } from "./armada-apps/icons";
+import { addIcon, gamepadIcon, searchIcon } from "./armada-apps/icons";
 import { addToSteam } from "./armada-apps/lib/shortcuts";
 import { AppRows, SectionMenu, SectionScreen, UpdatesScreen, categoryTitle } from "./armada-apps/sections";
 import { styles } from "./armada-apps/styles";
@@ -10,8 +10,11 @@ import type { CatalogApp } from "./armada-apps/types";
 import { t } from "./armada-apps/i18n";
 import { UPDATES_VIEW, useAppManager } from "./armada-apps/useAppManager";
 import { AndroidPages } from "./lib/android";
+import { EpicScreen } from "./Epic";
 
 let androidText = "";
+// Module scope: the panel remounts whenever focus leaves it.
+let epicOpen = false;
 let androidScreen: "home" | "category" | "search" = "home";
 const androidFeeds = [
   { data: "APPLICATION", label: "android.popular" },
@@ -28,6 +31,11 @@ export function Content() {
   const manager = useAppManager("Armada Store");
   const { locale, fontClass, catalog, status, message, view, setView, run, toast, refreshCatalog } = manager;
   const [searchText, setSearchText] = useState(androidText);
+  const [epic, setEpicState] = useState(epicOpen);
+  const setEpic = (open: boolean) => {
+    epicOpen = open;
+    setEpicState(open);
+  };
   const [, redrawAndroid] = useState(0);
 
   // Steam's own "Add a Non-Steam Game" browse button does nothing on the ARM
@@ -140,6 +148,15 @@ export function Content() {
     );
   }
 
+  if (epic) {
+    return (
+      <div className={fontClass} lang={locale}>
+        <style>{styles}</style>
+        <EpicScreen manager={manager} onBack={() => setEpic(false)} />
+      </div>
+    );
+  }
+
   const section = catalog.categories.find((entry) => entry.id === view);
   if (section && section.id !== "android") {
     return (
@@ -221,6 +238,16 @@ export function Content() {
     <div className={fontClass} lang={locale}>
       <style>{styles}</style>
       <SectionMenu manager={manager} title="Armada Store">
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setEpic(true)}>
+            <div className="armada-store-row">
+              {gamepadIcon}
+              <div className="armada-store-row-text">
+                <div className="armada-store-row-name">{t("epic.title")}</div>
+              </div>
+            </div>
+          </ButtonItem>
+        </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={addNonSteamGame}>
             <div className="armada-store-row">

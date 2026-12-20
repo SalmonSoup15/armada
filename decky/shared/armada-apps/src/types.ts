@@ -85,6 +85,33 @@ export interface Status {
   reload?: string[];
 }
 
+export interface EpicGame {
+  id: string;
+  appName: string;
+  title: string;
+  installed: boolean;
+  eac: boolean;
+  launch: LaunchSpec;
+}
+
+export interface AntiCheatStatus {
+  available: boolean;
+  enabled?: boolean;
+  // "installed": Armada's FEX is in Steam's FEX tool; "valve": Steam's own; "no-tool": not downloaded yet.
+  state?: "installed" | "valve" | "no-tool";
+  toolVersion?: string;
+  patchedVersion?: string;
+  runtime?: string;
+  error?: string;
+}
+
+export interface EpicLibrary {
+  signedIn: boolean;
+  games: EpicGame[];
+  antiCheat: AntiCheatStatus;
+  runtimeAppid: number;
+}
+
 export interface AndroidPage {
   kind: "bundle" | "cluster";
   url: string;

@@ -1,0 +1,172 @@
+#!/usr/bin/python3
+# Steam launch options for an Epic game: armada-epic-launch <legendary app name> %command%
+# Asks legendary (Heroic's, with Heroic's login) for a fresh Epic login and the
+# game's arguments, adds them to the command, and prepares Easy Anti-Cheat.
+import glob
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/armada")
+import armada_eac
+
+LEGENDARY_GLOBS = (
+    "/usr/lib64/heroic/resources/app.asar.unpacked/build/bin/*/linux/legendary",
+    "/usr/lib/heroic/resources/app.asar.unpacked/build/bin/*/linux/legendary",
+    "/opt/Heroic/resources/app.asar.unpacked/build/bin/*/linux/legendary",
+)
+LEGENDARY_TIMEOUT = 120
+# The one-time Epic login and who it belongs to stay out of the log.
+SECRET_PREFIXES = ("-AUTH_PASSWORD=", "-epicusername=", "-epicuserid=")
+
+
+def log_path():
+    state = os.environ.get("XDG_STATE_HOME") or str(pathlib.Path.home() / ".local/state")
+    return pathlib.Path(state) / "armada" / "epic-launch.log"
+
+
+def log(message):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}"
+    print(f"armada-epic-launch: {message}", file=sys.stderr)
+    try:
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def redact(args):
+    return [a.split("=", 1)[0] + "=<redacted>" if a.startswith(SECRET_PREFIXES) else a for a in args]
+
+
+def legendary_binary():
+    configured = os.environ.get("ARMADA_LEGENDARY")
+    if configured:
+        return configured
+    for pattern in LEGENDARY_GLOBS:
+        for match in sorted(glob.glob(pattern)):
+            if os.access(match, os.X_OK):
+                return match
+    return shutil.which("legendary")
+
+
+def legendary_env():
+    env = dict(os.environ)
+    heroic = pathlib.Path.home() / ".config/heroic/legendaryConfig/legendary"
+    if "LEGENDARY_CONFIG_PATH" not in env and heroic.is_dir():
+        env["LEGENDARY_CONFIG_PATH"] = str(heroic)
+    # Steam's runtime variables are for the game, not for legendary.
+    for key in ("LD_PRELOAD", "LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH"):
+        env.pop(key, None)
+    return env
+
+
+def launch_info(legendary, app_name, skip_version_check=False):
+    command = [legendary, "launch", app_name, "--json"]
+    if skip_version_check:
+        command.append("--skip-version-check")
+    result = subprocess.run(command, capture_output=True, text=True, env=legendary_env(),
+                            timeout=LEGENDARY_TIMEOUT, stdin=subprocess.DEVNULL)
+    if result.returncode == 0:
+        try:
+            info = json.loads(result.stdout)
+        except ValueError:
+            info = None
+        if isinstance(info, dict):
+            return info, ""
+    return None, (result.stderr or result.stdout or "").strip()
+
+
+def game_arguments(info):
+    args = []
+    # legendary's own order: game, user, then Epic's login.
+    for key in ("game_parameters", "user_parameters", "egl_parameters"):
+        value = info.get(key) or []
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError(f"legendary returned an unexpected {key}")
+        args.extend(value)
+    return args
+
+
+def has_eac(game_directory):
+    root = pathlib.Path(game_directory or "")
+    if not root.is_dir():
+        return False
+    for depth in ("", "*/", "*/*/", "*/*/*/"):
+        for match in root.glob(depth + "*"):
+            if match.is_dir() and match.name.lower() == "easyanticheat":
+                return True
+    return False
+
+
+def arm64_proton(env):
+    for tool in env.get("STEAM_COMPAT_TOOL_PATHS", "").split(":"):
+        if tool and (pathlib.Path(tool) / "files/bin-arm64").is_dir():
+            return True
+    return False
+
+
+def prepare_eac(env):
+    problem = armada_eac.ensure()
+    if problem:
+        log(f"Easy Anti-Cheat will fail: {problem}")
+    runtime = armada_eac.eac_runtime()
+    if runtime:
+        env.setdefault("PROTON_EAC_RUNTIME", str(runtime))
+    else:
+        log("Easy Anti-Cheat will fail: Steam's Proton EasyAntiCheat Runtime is not installed")
+    compat_data = env.get("STEAM_COMPAT_DATA_PATH")
+    if compat_data:
+        env.setdefault("EAC_LAUNCHERDIR",
+                       f"{compat_data}/pfx/drive_c/users/steamuser/AppData/Roaming/EasyAntiCheat")
+    # As in the setups EAC was tested with; Xalia is one more Wine process beside the game.
+    env.setdefault("PROTON_USE_XALIA", "0")
+    if arm64_proton(env):
+        log("Easy Anti-Cheat needs the x86-64 Proton: set this game's compatibility tool to Proton Experimental")
+
+
+def main(argv):
+    if len(argv) < 3:
+        print("usage: armada-epic-launch <app name> <command...>", file=sys.stderr)
+        return 2
+    app_name, command = argv[1], argv[2:]
+    legendary = legendary_binary()
+    if not legendary:
+        log("legendary not found: install Heroic Games Launcher")
+        return 1
+    try:
+        info, error = launch_info(legendary, app_name)
+        if info is None and "out of date" in error.lower():
+            log(f"{app_name} has an update; starting the installed version. Update it in Heroic to play online.")
+            info, error = launch_info(legendary, app_name, skip_version_check=True)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info, error = None, str(exc)
+    if info is None:
+        last = error.splitlines()[-1] if error else "no output"
+        hint = "Install it in Heroic" if "not currently installed" in last else "Sign in to Epic in Heroic"
+        log(f"legendary could not launch {app_name}: {last} {hint} and try again.")
+        return 1
+    try:
+        args = game_arguments(info)
+    except ValueError as exc:
+        log(str(exc))
+        return 1
+    env = os.environ
+    if has_eac(info.get("game_directory")):
+        prepare_eac(env)
+    log(f"starting {app_name} with {redact(args)}")
+    try:
+        os.execvp(command[0], command + args)
+    except OSError as exc:
+        log(f"could not start {command[0]}: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

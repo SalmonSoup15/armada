@@ -17,6 +17,11 @@ mkdir -p /usr/share/armada/waydroid
 cp -a /packages/mesa-android/waydroid/vendor /usr/share/armada/waydroid/
 
 
+# FEX with Easy Anti-Cheat fixes, swapped into Steam's FEX tool on request (armada-eac)
+install -d /usr/lib/armada/fex-eac
+tar -xzf /packages/fex-eac/fex-eac.tar.gz -C /usr/lib/armada/fex-eac --no-same-owner
+test -x /usr/lib/armada/fex-eac/usr/bin/FEX
+
 # Mesa squashfs file for fex-emu
 install -Dm0644 /packages/mesa-x86/ArmadaMesa.sqsh "/usr/share/fex-emu/RootFS/ArmadaMesa.sqsh"
 

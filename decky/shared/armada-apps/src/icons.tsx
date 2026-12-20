@@ -36,6 +36,7 @@ function StateIcon({ path }: { path: ReactNode }) {
   );
 }
 
+export const gamepadIcon = <Icon path={<><path d="M6 12h4" /><path d="M8 10v4" /><path d="M15 13h.01" /><path d="M18 11h.01" /><rect x="2" y="6" width="20" height="12" rx="4" /></>} />;
 export const searchIcon = <Icon path={<><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>} />;
 
 export const stateIcons: Record<string, ReactNode> = {
