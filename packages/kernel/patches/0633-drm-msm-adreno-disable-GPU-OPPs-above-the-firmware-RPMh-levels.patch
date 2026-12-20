@@ -1,0 +1,92 @@
+From 3a11349c50bfcc4595252ed52670893b5149fe4a Mon Sep 17 00:00:00 2001
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:05:59 -0800
+Subject: [PATCH] drm/msm/adreno: disable GPU OPPs above the firmware's RPMh
+ levels
+
+The GMU builds a vote for every GPU OPP from the GFX and MX rail levels in
+the RPMh command DB, and gives up on the whole table when one OPP needs a
+level the firmware does not list. A board that adds faster OPPs than its
+firmware can power then loses GPU power management entirely.
+
+Disable such OPPs before devfreq and the GMU read the table, with a
+warning, so the GPU keeps working at the rest.
+---
+ drivers/gpu/drm/msm/adreno/adreno_gpu.c | 50 +++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/adreno/adreno_gpu.c b/drivers/gpu/drm/msm/adreno/adreno_gpu.c
+index c62c45b..a276cf3 100644
+--- a/drivers/gpu/drm/msm/adreno/adreno_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/adreno_gpu.c
+@@ -15,6 +15,7 @@
+ #include <linux/slab.h>
+ #include <linux/soc/qcom/mdt_loader.h>
+ #include <linux/nvmem-consumer.h>
++#include <soc/qcom/cmd-db.h>
+ #include <soc/qcom/ocmem.h>
+ #include "adreno_gpu.h"
+ #include "a6xx_gpu.h"
+@@ -1094,6 +1095,53 @@ void adreno_wait_ring(struct msm_ringbuffer *ring, uint32_t ndwords)
+ 			ring->id);
+ }
+ 
++static unsigned int adreno_rpmh_top_level(const char *id)
++{
++	unsigned int top = 0;
++	const u16 *levels;
++	size_t len, i;
++
++	levels = cmd_db_read_aux_data(id, &len);
++	if (IS_ERR_OR_NULL(levels))
++		return 0;
++
++	for (i = 0; i < len / sizeof(*levels); i++)
++		top = max_t(unsigned int, top, levels[i]);
++
++	return top;
++}
++
++/* The GMU rejects its whole vote table if one OPP's level is not in cmd-db. */
++static void adreno_disable_unpowered_opps(struct device *dev)
++{
++	unsigned int gfx, mx, top, level;
++	struct dev_pm_opp *opp;
++	unsigned long freq = 0;
++
++	if (!of_property_present(dev->of_node, "qcom,gmu"))
++		return;
++
++	gfx = adreno_rpmh_top_level("gfx.lvl");
++	mx = adreno_rpmh_top_level("mx.lvl");
++	if (!gfx || !mx)
++		return;
++	top = min(gfx, mx);
++
++	for (;;) {
++		opp = dev_pm_opp_find_freq_ceil(dev, &freq);
++		if (IS_ERR(opp))
++			break;
++		level = dev_pm_opp_get_level(opp);
++		dev_pm_opp_put(opp);
++		if (level > top) {
++			dev_warn(dev, "disabling %lu Hz: RPMh level %u is above the firmware's %u\n",
++				 freq, level, top);
++			dev_pm_opp_disable(dev, freq);
++		}
++		freq++;
++	}
++}
++
+ static int adreno_get_pwrlevels(struct device *dev,
+ 		struct msm_gpu *gpu)
+ {
+@@ -1123,6 +1171,8 @@ static int adreno_get_pwrlevels(struct device *dev,
+ 		return ret;
+ 	}
+ 
++	adreno_disable_unpowered_opps(dev);
++
+ 	/* Find the fastest defined rate */
+ 	opp = dev_pm_opp_find_freq_floor(dev, &freq);
+ 	if (IS_ERR(opp))

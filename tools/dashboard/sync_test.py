@@ -89,8 +89,14 @@ def load_script(name, path):
     return module
 
 
+CONTROL = {}
+
+
 def start_session_daemon():
     control = load_script("armada_control_service", REPO / "system_files/usr/libexec/armada/armada-control")
+    CONTROL["module"] = control
+    control.armada_overclock.STATE_FILE = ROOT / "var/lib/armada/overclock.json"
+    control.armada_overclock.LOCK_FILE = ROOT / "run/armada/overclock-tune.lock"
     etc = ROOT / "etc/armada"
     control.CONFIG_PATHS["power"] = etc / "power-profiles.conf"
     control.POWER_FACTORY_PATH = ROOT / "usr/share/armada/power-profiles.conf"
@@ -435,6 +441,31 @@ def main():
     QTest.qWait(700)
     tap(item("category-profiles"))
     check("settings categories switch by touch", item("settings-page").property("category") == "profiles")
+
+    # Overclock tuning: offered where the device opts in, started through the daemon,
+    # and followed through the state file the tuner writes.
+    control = CONTROL["module"]
+    env = control.device_env()
+    control.device_env = lambda: dict(env, ARMADA_OVERCLOCK="1", ARMADA_GPU_STOCK_MAX_MHZ="615")
+    backend.loadOverclock()
+    check("overclock tuning is offered, with the daemon's reason it cannot start",
+          wait_var("overclock", lambda o: o["offered"] is True and "not installed" in o["blocked"]))
+    started = []
+    control.armada_overclock.Tuner.check = lambda self: ""
+    control.run = lambda command, timeout=20: started.append(command)
+    backend.startOverclockTune()
+    waited = 0
+    while not started and waited < 3000:
+        QTest.qWait(50)
+        waited += 50
+    check("dashboard starts the tuning service", started[:1] == [["/usr/bin/systemctl", "start", "--no-block",
+                                                                 "armada-overclock-tune.service"]], str(started))
+    put("/var/lib/armada/overclock.json", json.dumps({"status": "passed", "stockGpuMhz": 615, "message": "GPU 680 MHz",
+                                                      "gpu": [{"mhz": 680, "result": "pass", "detail": ""}],
+                                                      "result": {"gpuMaxMhz": 680, "cpuBoost": False}}))
+    check("follows the tuner's results", wait_var("overclock", lambda o: o["status"] == "passed"
+                                                  and o["result"]["gpuMaxMhz"] == 680))
+    control.run = lambda command, timeout=20: None
 
     grab_dir = os.environ.get("SYNC_GRAB")
     if grab_dir:

@@ -200,6 +200,28 @@ export interface ProfilesConfig {
   power: PowerConfig;
   powerDefaults: PowerConfig;
   freqLimits: FreqLimits;
+  overclockOffered?: boolean;
+}
+
+export interface OverclockStep {
+  mhz: number;
+  result: "pass" | "fail" | "untested";
+  detail?: string;
+}
+
+export interface OverclockTune {
+  offered: boolean;
+  running: boolean;
+  blocked: string;
+  status: "idle" | "running" | "passed" | "failed" | "cancelled" | "interrupted";
+  phase: string;
+  message: string;
+  progress: number;
+  stockGpuMhz: number;
+  gpu: OverclockStep[];
+  cpuBoost: { available: boolean; result: "pass" | "fail" | "untested" };
+  result: { gpuMaxMhz: number; cpuBoost: boolean } | null;
+  fallbackAt: number;
 }
 
 export interface AboutConfig {

@@ -13,6 +13,7 @@ import warnings
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/armada")
+import armada_overclock
 import armada_perf
 from armada_fan import FAN_DEFAULTS, discover_fan_hwmon, read_fan_settings
 
@@ -33,11 +34,14 @@ LOGIN1_SEAT_PATH = "/org/freedesktop/login1/seat/seat0"
 GAME_MODE_DESKTOPS = {"gamescope"}
 MODES = ("game", "desktop")
 PROFILES = ["eco", "balanced", "performance"]
+# Shown only on devices that opt in (ARMADA_OVERCLOCK) and have clocks above stock.
+OVERCLOCK = armada_overclock.PROFILE
+ALL_PROFILES = PROFILES + [OVERCLOCK]
 PPD_NAME = "org.freedesktop.UPower.PowerProfiles"
 PPD_PATH = "/org/freedesktop/UPower/PowerProfiles"
 # Plasma labels and cycles profiles by the power-profiles-daemon names.
 PPD_PROFILES = {"power-saver": "eco", "balanced": "balanced", "performance": "performance"}
-PPD_NAMES = {profile: name for name, profile in PPD_PROFILES.items()}
+PPD_NAMES = {profile: name for name, profile in PPD_PROFILES.items()} | {OVERCLOCK: "performance"}
 STATE_FILE = Path("/var/lib/armada/powerd.state")
 FACTORY_CONFIG_FILE = Path("/usr/share/armada/power-profiles.conf")
 CONFIG_FILE = Path("/etc/armada/power-profiles.conf")
@@ -46,7 +50,7 @@ FAN_SAFE_PWM = 128
 
 def normalize_profile(profile):
     value = profile.strip().lower()
-    return value if value in PROFILES else ""
+    return value if value in ALL_PROFILES else ""
 
 
 XML = f"""
@@ -338,6 +342,10 @@ class ArmadaPower:
         self.discover()
         self.apply_underclock_refs()
         self.load_state()
+        fell_back = armada_overclock.recover()
+        if fell_back:
+            print("armada-powerd: the last session ended while overclocked; starting in Performance", file=sys.stderr)
+        self.leave_overclock(force=fell_back)
         self.profile = self.mode_profiles[self.mode]
         if self.fan_pwm:
             current = read_text(self.fan_pwm)
@@ -357,6 +365,41 @@ class ArmadaPower:
         self.fan_rpm = self.fan_hwmon / "fan1_input" if self.fan_hwmon else None
         self.temp_paths = self.discover_temps()
 
+    @property
+    def profiles(self):
+        return PROFILES + [OVERCLOCK] if self.overclock_available() else list(PROFILES)
+
+    def overclock_available(self):
+        env = getattr(self, "env", None) or {}
+        if env.get("ARMADA_OVERCLOCK", "") != "1" or OVERCLOCK not in getattr(self, "profile_config", {}):
+            return False
+        freqs = self.gpu_freqs()
+        if freqs and armada_overclock.gpu_steps_above(freqs, self.gpu_stock_max(freqs)):
+            return True
+        return self.cpu_boost_available()
+
+    def cpu_boost_available(self):
+        root = Path("/sys/devices/system/cpu/cpufreq")
+        return (root / "boost").exists() and any(
+            ints_from_file(policy / "scaling_boost_frequencies") for policy in self.cpu_policies)
+
+    def leave_overclock(self, force=False):
+        """Moves any mode set to Overclocked to Performance when it is gone or unsafe to restore."""
+        if not force and self.overclock_available():
+            return
+        changed = False
+        for mode, profile in self.mode_profiles.items():
+            if profile == OVERCLOCK:
+                self.mode_profiles[mode] = "performance"
+                changed = True
+        if self.profile == OVERCLOCK:
+            self.profile = "performance"
+        if changed:
+            self.save_state()
+
+    def tuning(self):
+        return armada_overclock.tuning_pid() != 0
+
     def cpu_device_class(self):
         return self.env.get("ARMADA_SOC_CLASS", "")
 
@@ -364,8 +407,7 @@ class ArmadaPower:
         device_class = self.cpu_device_class()
         if not device_class:
             return
-        for profile in PROFILES:
-            config = self.profile_config[profile]
+        for profile, config in self.profile_config.items():
             level = config.get("cpu_underclock", "none")
             if level in ("", "none", "stock", "custom"):
                 continue
@@ -425,8 +467,10 @@ class ArmadaPower:
                 fan_curves[parts[1]] = {"curve": curve, **read_fan_settings(parser, section, fan_config)}
         if not fan_curves:
             raise ValueError("missing fan curves")
-        for profile in PROFILES:
+        for profile in ALL_PROFILES:
             section = f"profile.{profile}"
+            if profile == OVERCLOCK and not parser.has_section(section):
+                continue
             require_section(parser, section)
             fan_curve = parser.get(section, "fan_curve").strip().lower()
             curve = parse_fan_curve(fan_curve)
@@ -439,6 +483,8 @@ class ArmadaPower:
                 "gpu_max_mhz": optional_mhz(parser, section, "gpu_max_mhz"),
                 "gpu_min": require_ratio(parser, section, "gpu_min"),
                 "gpu_min_mhz": optional_mhz(parser, section, "gpu_min_mhz"),
+                "gpu_overclock_steps": clamp(parser.getint(section, "gpu_overclock_steps", fallback=0), 0, 32),
+                "cpu_boost": parser.getboolean(section, "cpu_boost", fallback=False),
                 "fan_curve": fan_curve,
                 "cpu_max_policy": {},
             }
@@ -501,7 +547,7 @@ class ArmadaPower:
             self.suspend_config,
             self.system_config,
         ) = parsed
-        self.profile_labels = {p: self.profile_config[p].get("label", p) for p in PROFILES}
+        self.profile_labels = {p: config.get("label", p) for p, config in self.profile_config.items()}
 
     def discover_gpu(self):
         for path in sorted(Path("/sys/class/devfreq").glob("*.gpu")):
@@ -640,9 +686,9 @@ class ArmadaPower:
             if "=" not in line:
                 continue
             key, value = line.split("=", 1)
-            if key == "profile" and value in PROFILES:
+            if key == "profile" and value in ALL_PROFILES:
                 self.mode_profiles["game"] = value
-            elif key == "desktop_profile" and value in PROFILES:
+            elif key == "desktop_profile" and value in ALL_PROFILES:
                 self.mode_profiles["desktop"] = value
             elif key == "gpu_level" and value in ("auto", "manual"):
                 self.gpu_level = value
@@ -663,8 +709,10 @@ class ArmadaPower:
             return []
         return ints_from_file(self.gpu / "available_frequencies")
 
-    def cpu_available_freqs(self, policy):
+    def cpu_available_freqs(self, policy, boost=False):
         freqs = ints_from_file(policy / "scaling_available_frequencies")
+        if freqs and boost:
+            freqs = sorted(set(freqs) | set(ints_from_file(policy / "scaling_boost_frequencies")))
         if freqs:
             return freqs
         low = read_text(policy / "cpuinfo_min_freq")
@@ -692,6 +740,10 @@ class ArmadaPower:
     def gpu_max_target(self, settings, freqs):
         if settings["gpu_max_mhz"]:
             return self.mhz_ceiling(settings["gpu_max_mhz"], 1_000_000)
+        steps = settings.get("gpu_overclock_steps", 0)
+        above = armada_overclock.gpu_steps_above(freqs, self.gpu_stock_max(freqs))
+        if steps and above:
+            return above[min(steps, len(above)) - 1]
         return int(self.gpu_stock_max(freqs) * settings["gpu_max"])
 
     def gpu_min_target(self, settings, freqs):
@@ -786,9 +838,19 @@ class ArmadaPower:
 
     def apply_profile(self):
         self.sync_fan_settings()
+        # The tuner owns the clocks while it runs; it reloads powerd when done.
+        if self.tuning():
+            return
         settings = self.profile_settings()
+        if self.profile == OVERCLOCK:
+            armada_overclock.arm()
+        else:
+            armada_overclock.disarm()
+        boost = Path("/sys/devices/system/cpu/cpufreq/boost")
+        if boost.exists():
+            write_text(boost, "1" if settings.get("cpu_boost") else "0")
         for policy in self.cpu_policies:
-            freqs = self.cpu_available_freqs(policy)
+            freqs = self.cpu_available_freqs(policy, settings.get("cpu_boost", False))
             if not freqs:
                 continue
             self.write_governor(policy, settings["cpu_governor"])
@@ -815,7 +877,7 @@ class ArmadaPower:
         settings = self.profile_settings()
         caps = {}
         for policy in self.cpu_policies:
-            freqs = self.cpu_available_freqs(policy)
+            freqs = self.cpu_available_freqs(policy, settings.get("cpu_boost", False))
             if not freqs:
                 continue
             policy_id = self.policy_id(policy)
@@ -892,7 +954,7 @@ class ArmadaPower:
 
     def apply_gpu_auto(self):
         freqs = self.gpu_freqs()
-        if not freqs:
+        if not freqs or self.tuning():
             return
         min_freq, max_freq = self.resolved_gpu_auto_limits()
         write_text(self.gpu / "governor", "simple_ondemand")
@@ -902,16 +964,22 @@ class ArmadaPower:
 
     def gpu_manual_max(self):
         freqs = self.gpu_freqs()
-        return freqs[-1] if freqs else 0
+        if not freqs:
+            return 0
+        # With an Overclocked profile, only it may go above stock, up to what tuning found.
+        if self.env.get("ARMADA_OVERCLOCK", "") != "1":
+            return freqs[-1]
+        return max(self.gpu_stock_max(freqs), self.resolved_gpu_auto_limits()[1])
 
     def gpu_manual_effective(self, freqs):
         if not self.manual_gpu_clock:
             return self.resolved_gpu_auto_limits()[1]
-        return self.closest(freqs, self.manual_gpu_clock * 1000000)
+        allowed = [freq for freq in freqs if freq <= self.gpu_manual_max()] or freqs[:1]
+        return self.closest(allowed, self.manual_gpu_clock * 1000000)
 
     def set_gpu_manual_clock(self):
         freqs = self.gpu_freqs()
-        if not freqs:
+        if not freqs or self.tuning():
             return
         hz = self.gpu_manual_effective(freqs)
         write_text(self.gpu / "min_freq", freqs[0])
@@ -1005,6 +1073,8 @@ class ArmadaPower:
                 else:
                     target = FAN_SAFE_PWM
                 target = clamp(self.charging_floor(target), settings["min_pwm"], settings["max_pwm"])
+                if self.tuning():
+                    target = settings["max_pwm"]
                 if target > self.last_pwm:
                     next_pwm = min(target, self.last_pwm + settings["ramp_up"])
                 else:
@@ -1052,7 +1122,7 @@ class ArmadaPower:
     def get_property(self, prop):
         freqs = self.gpu_freqs()
         if prop == "AvailableProfiles":
-            return GLib.Variant("as", [self.label_for(p) for p in PROFILES])
+            return GLib.Variant("as", [self.label_for(p) for p in self.profiles])
         if prop == "Profile":
             return GLib.Variant("s", self.label_for(self.profile))
         if prop == "SuggestedDefaultProfile":
@@ -1082,7 +1152,7 @@ class ArmadaPower:
         raise KeyError(prop)
 
     def select_profile(self, profile):
-        if profile not in PROFILES:
+        if profile not in self.profiles:
             raise ValueError(profile)
         self.release_all_holds()
         self.profile = profile
@@ -1364,7 +1434,12 @@ class ArmadaPower:
                 self.load_config()
                 self.discover()
                 self.apply_underclock_refs()
+                self.leave_overclock()
                 self.apply_profile()
+                self.emit_properties({
+                    "AvailableProfiles": self.get_property("AvailableProfiles"),
+                    "Profile": self.get_property("Profile"),
+                })
                 self.apply_irq_affinity()
                 self.apply_sleep_charging_pwm()
             except Exception as exc:
@@ -1496,6 +1571,7 @@ def main():
         name_lost,
     )
     def stop(_signum, _frame):
+        armada_overclock.disarm()
         power.fan_safe()
         power.stop_scx()
         loop.quit()

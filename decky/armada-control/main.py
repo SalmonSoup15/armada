@@ -37,6 +37,7 @@ from armada_control.system import (
     set_panel,
     step_panel,
     restart_game_mode,
+    overclock_tune,
     set_bottom_screen_brightness,
     set_bottom_screen_enabled,
     set_bottom_shell,
@@ -188,6 +189,9 @@ class Plugin:
 
     async def restart_game_mode(self):
         return await asyncio.to_thread(restart_game_mode)
+
+    async def overclock_tune(self, action):
+        return await asyncio.to_thread(overclock_tune, action)
 
     async def set_controller_type(self, value):
         return await asyncio.to_thread(set_controller_type, value)

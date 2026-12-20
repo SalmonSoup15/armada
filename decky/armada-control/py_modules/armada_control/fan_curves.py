@@ -13,7 +13,7 @@ from armada_fan import FAN_DEFAULTS, discover_fan_hwmon, normalize_fan_settings,
 
 # Profile armada-powerd is actually running (may differ from [general] default_profile).
 STATE_FILE = Path("/var/lib/armada/powerd.state")
-PROFILE_NAMES = ("eco", "balanced", "performance")
+PROFILE_NAMES = ("eco", "balanced", "performance", "overclock")
 
 CURVE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 CURVE_POINT_RE = re.compile(r"^-?\d{1,3}:\d{1,3}$")

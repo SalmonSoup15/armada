@@ -1,7 +1,7 @@
 from .calibration import calibration_metadata
 from .controller import CONTROLLER_TYPES, controller_type, inputplumber_targets
 from .fan_curves import charging_fan_supported
-from .power import factory_power_defaults, parse_power, resolve_limits
+from .power import OVERCLOCK, factory_power_defaults, overclock_offered, parse_power, resolve_limits
 from .rgb import rgb_supported
 from .system import (
     abl_version,
@@ -61,9 +61,16 @@ def build_profiles_config(power=None, env=None):
     env = device_env() if env is None else env
     limits = freq_limits(env)
     soc = env.get("ARMADA_SOC_CLASS", "")
+    power = resolve_limits(parse_power() if power is None else power, limits, soc)
+    defaults = resolve_limits(factory_power_defaults(), limits, soc)
+    offered = overclock_offered(env, limits)
+    if not offered:
+        for data in (power, defaults):
+            data["profiles"].pop(OVERCLOCK, None)
     return {
-        "power": resolve_limits(parse_power() if power is None else power, limits, soc),
-        "powerDefaults": resolve_limits(factory_power_defaults(), limits, soc),
+        "power": power,
+        "powerDefaults": defaults,
+        "overclockOffered": offered,
         "freqLimits": {key: limits[key] for key in ("gpuMhz", "gpuStockMaxMhz", "cpuPolicies", "cpuTopology")},
     }
 

@@ -84,6 +84,7 @@ function setup() {
       if (id.endsWith("/modalFocusView")) return { showArmadaModal: (modal: Element) => modals.push(modal) };
       if (id.endsWith("/ArmadaModalRoot")) return { ArmadaModalRoot: "ArmadaModalRoot", ArmadaConfirmModal: "ArmadaConfirmModal", ArmadaDialogBody: "DialogBody", ArmadaDialogHeader: "ArmadaDialogHeader", ArmadaDialogFooter: "ArmadaDialogFooter" };
       if (id === "./AnimatedCollapse") return { AnimatedCollapse: "AnimatedCollapse" };
+      if (id.endsWith("/OverclockTuning")) return { OverclockTuning: "OverclockTuning" };
       const directory = path.slice(0, path.lastIndexOf("/"));
       const resolved: string[] = [];
       for (const part of `${directory}/${id}`.split("/")) {
@@ -315,4 +316,13 @@ test("performance retry keeps its draft, rejects duplicate saves and merges newe
   assert.equal(app.config.power.profiles.eco.cpu_underclock, "large");
   assert.equal(app.config.sshEnabled, true);
   assert.equal(app.closed, 1);
+});
+
+test("overclock tuning shows only on devices that offer the Overclocked profile", () => {
+  const app = setup();
+  app.profiles();
+  assert.equal(app.nodes.some((node) => node.type === "OverclockTuning"), false);
+  app.setConfig((current: any) => ({ ...current, overclockOffered: true }));
+  app.profiles();
+  assert.equal(app.nodes.some((node) => node.type === "OverclockTuning"), true);
 });

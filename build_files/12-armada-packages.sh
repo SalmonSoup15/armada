@@ -22,6 +22,9 @@ install -d /usr/lib/armada/fex-eac
 tar -xzf /packages/fex-eac/fex-eac.tar.gz -C /usr/lib/armada/fex-eac --no-same-owner
 test -x /usr/lib/armada/fex-eac/usr/bin/FEX
 
+# Load test used by overclock tuning (armada-overclock-tune)
+install -Dpm 0755 /packages/armada-stress/armada-stress /usr/libexec/armada/armada-stress
+
 # Mesa squashfs file for fex-emu
 install -Dm0644 /packages/mesa-x86/ArmadaMesa.sqsh "/usr/share/fex-emu/RootFS/ArmadaMesa.sqsh"
 

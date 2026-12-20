@@ -49,6 +49,7 @@ release, so a refused or clamped write snaps back.
 | Controller type, gyro | `/etc/armada/controller.conf`, `gyro.conf` | file watch, and the daemon's getters when Settings opens | session socket `set_controller_type`, `set_gyro_enabled`, `set_gyro_orientation` |
 | USB file transfer, swipe gestures, sleep mode, desktop mode, bottom screen on/off | systemd units, `/etc/armada/*.conf`, steamos-manager | file watch, and the daemon's getters when Settings opens | session socket, the same actions Armada Control's backend calls |
 | SSH | `sshd` | the daemon's getter | read-only here |
+| Overclock tuning (devices with `ARMADA_OVERCLOCK=1`) | `/var/lib/armada/overclock.json`, written by `armada-overclock-tune` | file watch, and the daemon every 2 s while tuning runs | session socket `start_overclock_tune`, `cancel_overclock_tune`, `reset_overclock_tune`; the tuner, not the caller, decides the clocks |
 | Current game | `/run/armada/perf-state.json`, name from the appmanifest | file watch, process check every 2 s | - |
 | Wi-Fi, Bluetooth | NetworkManager, BlueZ | `PropertiesChanged` | their D-Bus properties (polkit) |
 | Volume, microphone | PipeWire default sink and source (`wpctl`) | poll every 2 s | `wpctl` |

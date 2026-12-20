@@ -59,14 +59,16 @@ QtObject {
         : Math.round(batteryPercent / 100 * 8000 / 1000 / Math.max(powerDraw, 0.5) * 60)
 
     // armada-powerd
-    readonly property var availableProfiles: ["eco", "balanced", "performance"]
+    readonly property var availableProfiles: ["eco", "balanced", "performance", "overclock"]
     readonly property var profileInfo: ({
         eco: { label: "Eco", governor: "conservative", cpuMax: 0.65, gpuMax: 0.80, fanCurve: "relaxed",
                summary: "Caps CPU at 65% and GPU at 80% for the longest battery life." },
         balanced: { label: "Balanced", governor: "conservative", cpuMax: 1.0, gpuMax: 1.0, fanCurve: "moderate",
                     summary: "Full clocks on demand with a medium underclock." },
         performance: { label: "Performance", governor: "performance", cpuMax: 1.0, gpuMax: 1.0, fanCurve: "aggressive",
-                       summary: "Holds clocks high and cools hard. Best for demanding games." }
+                       summary: "Holds clocks high and cools hard. Best for demanding games." },
+        overclock: { label: "Overclocked", governor: "performance", cpuMax: 1.0, gpuMax: 1.0, fanCurve: "aggressive",
+                     summary: "Tuned for this chip: GPU up to 794 MHz, aggressive fan curve." }
     })
     property string profile: "balanced"
     readonly property var availableGovernors: ["conservative", "ondemand", "schedutil", "performance"]
@@ -164,7 +166,8 @@ QtObject {
             cpuPolicies: [{ id: "0", label: "Little (CPU 0-2)", khz: [307200, 979200, 1555200, 2016000] },
                           { id: "3", label: "Big (CPU 3-6)", khz: [499200, 1209600, 2054400, 2803200] },
                           { id: "7", label: "Prime (CPU 7)", khz: [595200, 1497600, 2496000, 3187200] }],
-            gpuMhz: [220, 285, 350, 401, 492, 545, 599, 615, 680],
+            gpuMhz: [220, 295, 348, 401, 475, 550, 615, 680, 719, 746, 794, 827, 860, 1000],
+            gpuStockMhz: 680,
             governors: ["schedutil", "performance", "powersave"],
             underclocks: { small: {}, medium: {}, large: {} },
             maxPwm: 255
@@ -181,7 +184,8 @@ QtObject {
     property var powerLimits: ({
         eco: { governor: "powersave", underclock: "large", cpuMaxKhz: { "0": 1555200, "3": 1209600, "7": 1497600 }, gpuMaxMhz: 401, gpuMinMhz: 220 },
         balanced: { governor: "schedutil", underclock: "medium", cpuMaxKhz: { "0": 2016000, "3": 2054400, "7": 2496000 }, gpuMaxMhz: 599, gpuMinMhz: 220 },
-        performance: { governor: "schedutil", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 680, gpuMinMhz: 285 }
+        performance: { governor: "schedutil", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 680, gpuMinMhz: 295 },
+        overclock: { governor: "performance", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 794, gpuMinMhz: 680 }
     })
     property int chargingFanPercent: 20
 
@@ -219,6 +223,80 @@ QtObject {
         powerLimits = next;
     }
     function setChargingFan(percent) { chargingFanPercent = percent }
+
+    // A tuning run that walks the ladder in a few seconds; 860 MHz fails.
+    property var overclock: ({
+        offered: true, running: false, status: "passed", stockGpuMhz: 680, progress: 1, blocked: "", fallbackAt: 0,
+        message: "GPU 794 MHz (+114 MHz over stock), CPU boost on",
+        gpu: [{ mhz: 719, result: "pass" }, { mhz: 746, result: "pass" }, { mhz: 794, result: "pass" },
+              { mhz: 827, result: "fail", detail: "wrong results" }, { mhz: 860, result: "untested" }, { mhz: 1000, result: "untested" }],
+        cpuBoost: { available: true, result: "pass" }, result: { gpuMaxMhz: 794, cpuBoost: true }
+    })
+    property int mockStep: 0
+    property Timer mockTune: Timer {
+        interval: 1500
+        repeat: true
+        onTriggered: {
+            const next = JSON.parse(JSON.stringify(backend.overclock));
+            const fails = 860;
+            if (backend.mockStep < next.gpu.length) {
+                const step = next.gpu[backend.mockStep];
+                step.result = step.mhz >= fails ? "fail" : "pass";
+                next.message = "Testing the GPU at " + (next.gpu[backend.mockStep + 1] || step).mhz + " MHz";
+                next.progress = (backend.mockStep + 1) / (next.gpu.length + 2);
+                if (step.result === "fail") {
+                    for (const later of next.gpu.slice(backend.mockStep + 1)) later.result = "untested";
+                    backend.mockStep = next.gpu.length;
+                } else {
+                    backend.mockStep++;
+                }
+            } else {
+                const passed = next.gpu.filter(g => g.result === "pass");
+                const best = passed.length ? passed[passed.length - 1].mhz : 680;
+                next.running = false;
+                next.status = "passed";
+                next.progress = 1;
+                next.message = "GPU " + best + " MHz (+" + (best - 680) + " MHz over stock), CPU boost on";
+                next.result = { gpuMaxMhz: best, cpuBoost: true };
+                next.cpuBoost.result = "pass";
+                stop();
+            }
+            backend.overclock = next;
+        }
+    }
+    function startOverclockTune() {
+        const next = JSON.parse(JSON.stringify(overclock));
+        for (const step of next.gpu) step.result = "untested";
+        next.cpuBoost.result = "untested";
+        next.running = true;
+        next.status = "running";
+        next.progress = 0.05;
+        next.message = "Testing the GPU at 719 MHz";
+        overclock = next;
+        mockStep = 0;
+        mockTune.start();
+    }
+    function cancelOverclockTune() {
+        mockTune.stop();
+        const next = JSON.parse(JSON.stringify(overclock));
+        next.running = false;
+        next.status = "cancelled";
+        next.message = "Cancelled. The Overclocked profile was not changed.";
+        overclock = next;
+    }
+    function resetOverclockTune() {
+        const next = JSON.parse(JSON.stringify(overclock));
+        for (const step of next.gpu) step.result = "untested";
+        next.status = "idle";
+        next.message = "";
+        next.result = null;
+        overclock = next;
+    }
+    function dismissOverclockNotice() {
+        const next = JSON.parse(JSON.stringify(overclock));
+        next.fallbackAt = 0;
+        overclock = next;
+    }
     function setLed(config) {
         if (config.enabled !== undefined) ledEnabled = config.enabled;
         if (config.color !== undefined) ledColor = config.color;

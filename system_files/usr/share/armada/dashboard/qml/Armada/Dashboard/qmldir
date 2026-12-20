@@ -36,3 +36,4 @@ SettingsGame 1.0 SettingsGame.qml
 SettingsProfiles 1.0 SettingsProfiles.qml
 SettingsController 1.0 SettingsController.qml
 SettingsSystem 1.0 SettingsSystem.qml
+OverclockTuning 1.0 OverclockTuning.qml

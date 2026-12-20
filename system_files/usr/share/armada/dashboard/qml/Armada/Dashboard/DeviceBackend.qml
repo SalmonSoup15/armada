@@ -43,7 +43,8 @@ QtObject {
     property var profileInfo: ({
         eco: { label: "Eco", governor: "", cpuMax: 1, gpuMax: 1, fanCurve: "", summary: "" },
         balanced: { label: "Balanced", governor: "", cpuMax: 1, gpuMax: 1, fanCurve: "", summary: "" },
-        performance: { label: "Performance", governor: "", cpuMax: 1, gpuMax: 1, fanCurve: "", summary: "" }
+        performance: { label: "Performance", governor: "", cpuMax: 1, gpuMax: 1, fanCurve: "", summary: "" },
+        overclock: { label: "Overclocked", governor: "", cpuMax: 1, gpuMax: 1, fanCurve: "", summary: "" }
     })
     property string profile: "balanced"
     property var availableGovernors: []
@@ -158,7 +159,9 @@ QtObject {
                 curves[section.slice(10)] = { label: ini[section].label || section.slice(10), points: points };
         }
         const info = {};
-        for (const id of ["eco", "balanced", "performance"]) {
+        for (const id of ["eco", "balanced", "performance", "overclock"]) {
+            if (id === "overclock" && !ini["profile.overclock"])
+                continue;
             const p = ini["profile." + id] || {};
             const cpuMax = parseFloat(p.cpu_max || "1");
             const gpuMax = parseFloat(p.gpu_max || "1");
@@ -170,14 +173,17 @@ QtObject {
                 curve = "custom-" + id;
                 curves[curve] = { label: "Custom", points: points.length ? points : [[0, 51], [100, 255]], custom: true };
             }
+            const fan = (curves[curve] ? curves[curve].label.toLowerCase() : "default") + " fan curve.";
             info[id] = {
                 label: p.label || id.charAt(0).toUpperCase() + id.slice(1),
                 governor: p.cpu_governor || "",
                 cpuMax: cpuMax,
                 gpuMax: gpuMax,
                 fanCurve: curve,
-                summary: "CPU up to " + Math.round(cpuMax * 100) + "%, GPU up to " + Math.round(gpuMax * 100)
-                         + "%, " + (curves[curve] ? curves[curve].label.toLowerCase() : "default") + " fan curve."
+                summary: id === "overclock"
+                    ? (p.gpu_max_mhz ? "Tuned for this chip: GPU up to " + p.gpu_max_mhz + " MHz" : "GPU one step above stock")
+                      + ((p.cpu_boost || "0") === "1" ? ", CPU boost, " : ", ") + fan
+                    : "CPU up to " + Math.round(cpuMax * 100) + "%, GPU up to " + Math.round(gpuMax * 100) + "%, " + fan
             };
         }
         if (Object.keys(curves).length)
@@ -383,12 +389,32 @@ QtObject {
     }
     function restartGameMode() { session("restart_game_mode", {}, "restart") }
 
+    // Overclock tuning runs as a root service; this only starts, stops and reads it.
+    property var overclock: ({ offered: false, running: false, status: "idle", gpu: [], blocked: "",
+                               cpuBoost: { available: false, result: "untested" }, result: null, fallbackAt: 0 })
+    readonly property string overclockFile: "/var/lib/armada/overclock.json"
+    function loadOverclock() { if (sessionAvailable) session("get_overclock_tune", {}, "oc:get") }
+    function startOverclockTune() { session("start_overclock_tune", {}, "oc:act") }
+    function cancelOverclockTune() { session("cancel_overclock_tune", {}, "oc:act") }
+    function resetOverclockTune() { session("reset_overclock_tune", {}, "oc:act") }
+    function dismissOverclockNotice() { session("dismiss_overclock_notice", {}, "oc:act") }
+    property Timer overclockPoll: Timer {
+        interval: 2000
+        repeat: true
+        running: backend.overclock.running === true
+        onTriggered: backend.loadOverclock()
+    }
+
     function loadPowerLimits(ini) {
         const limits = {};
         const gpu = options.power.gpuMhz;
-        const top = gpu.length ? gpu[gpu.length - 1] : 0;
+        // Ratios are of the stock maximum; steps above it belong to the Overclocked profile.
+        const top = options.power.gpuStockMhz || (gpu.length ? gpu[gpu.length - 1] : 0);
+        const above = gpu.filter(v => v > top);
         const atMost = (steps, value) => steps.filter(v => v <= value).pop() || steps[0] || 0;
-        for (const id of ["eco", "balanced", "performance"]) {
+        for (const id of ["eco", "balanced", "performance", "overclock"]) {
+            if (id === "overclock" && !ini["profile.overclock"])
+                continue;
             const p = ini["profile." + id] || {};
             const caps = {};
             const preset = (options.power.underclocks || {})[(p.cpu_underclock || "").toLowerCase()] || {};
@@ -400,11 +426,13 @@ QtObject {
             }
             const maxMhz = parseInt(p.gpu_max_mhz);
             const minMhz = parseInt(p.gpu_min_mhz);
+            const steps = parseInt(p.gpu_overclock_steps || "0");
             limits[id] = {
                 governor: p.cpu_governor || "",
                 underclock: (p.cpu_underclock || "none").toLowerCase(),
                 cpuMaxKhz: caps,
-                gpuMaxMhz: !isNaN(maxMhz) ? maxMhz : atMost(gpu, top * parseFloat(p.gpu_max || "1")),
+                gpuMaxMhz: !isNaN(maxMhz) ? maxMhz : steps > 0 && above.length ? above[Math.min(steps, above.length) - 1]
+                    : atMost(gpu, top * parseFloat(p.gpu_max || "1")),
                 gpuMinMhz: !isNaN(minMhz) ? minMhz : atMost(gpu, top * parseFloat(p.gpu_min || "0"))
             };
         }
@@ -564,6 +592,7 @@ QtObject {
             else if (path === backend.bottomShellFile) backend.loadBottomShell();
             else if (path === backend.buttonsFile) backend.loadButtons();
             else if (path === backend.tweaksFile) backend.loadTweaks();
+            else if (path === backend.overclockFile) backend.loadOverclock();
             else if (backend.systemFiles.indexOf(path) >= 0) backend.loadSystem();
         }
         function onSessionDone(tag, ok, result) {
@@ -573,11 +602,20 @@ QtObject {
                 else if (tag.startsWith("sys-set:")) backend.loadSystem();
                 else if (tag.startsWith("tweaks")) backend.loadTweaks();
                 else if (tag === "power-limits" || tag === "charging-fan") backend.loadPowerConfig();
+                else if (tag === "oc:act") backend.loadOverclock();
                 backend.settingFailed(tag, String(result));
                 return;
             }
             if (tag === "tweaks-live")
                 backend.session("reapply_perf", {}, "reapply");
+            if (tag === "oc:get") {
+                backend.overclock = result || backend.overclock;
+                return;
+            }
+            if (tag === "oc:act") {
+                backend.loadOverclock();
+                return;
+            }
             if (tag.startsWith("sys:")) {
                 const r = result || {};
                 const values = {};
@@ -637,8 +675,10 @@ QtObject {
 
         options = bridge.armadaOptions(parsed);
         loadTweaks();
-        if (sessionAvailable)
+        if (sessionAvailable) {
             loadSystem();
+            loadOverclock();
+        }
         loadPowerConfig();
         applyPower(bridge.powerProperties());
         loadRgb();
@@ -649,7 +689,7 @@ QtObject {
         loadAudio();
 
         for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, perfState, steamState,
-                         bottomShellFile, buttonsFile, tweaksFile].concat(systemFiles))
+                         bottomShellFile, buttonsFile, tweaksFile, overclockFile].concat(systemFiles))
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);
         bridge.dbusWatch("system", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1");

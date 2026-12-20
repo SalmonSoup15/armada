@@ -902,6 +902,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `dts/qcs8550-ayn-odin2portal-vtdr6130.dts`
   source: https://github.com/jsmith13/armada/blob/40a46ad4e8877f4f102ba5a42ccb296efd5e1b85/packages/kernel/dts/qcs8550-ayn-odin2portal-vtdr6130.dts
   notes: Sets a distinct model string so OpenABL can select the display variant.
+- `dts/sm8550-gpu-hhg-opps.dtsi`
+  source: armada
+  notes: GPU OPPs at 719, 746, 794, 827, 860 and 1000 MHz with the RPMh levels and ACD values of Qualcomm's Kalama HHG Adreno 740 table (https://github.com/MotorolaMobilityLLC/kernel-graphics-devicetree/blob/main/gpu/kalama-hhg-gpu-pwrlevels.dtsi). Power profiles stay at the stock 680 MHz (`ARMADA_GPU_STOCK_MAX_MHZ`); patch 0633 disables any the firmware cannot power.
 - `dts/qcs8550-ayn-thor.dts`
   source: https://github.com/ROCKNIX/distribution/blob/bcf3b5bc574990b96543484575b06f912153a715/projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts
 - `dts/qcs8550-retroidpocket-rp6.dts`
@@ -1007,7 +1010,7 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   notes: Armada disables the inherited Pocket 6 PWM backlight and removes its panel reference so Nova uses its panel driver’s DSI backlight. Matches Retroid’s Nova panel wiring: L11B/L12B/L13B for vdd/vddio/vci, GPIO 70/143 fixed regulators for vdd18/vdd28, and rotation 0. Removes the inherited avdd supply and retains Armada DPU dithering and Nova's own ADSP firmware. The ROCKNIX Nova → RP6 → AYN common inheritance remains unchanged for other systems.
 - `dts/qcs8550-ayn-thor.dts.patch`
   source: armada
-  notes: Armada fixes the hall-sensor pinctrl, makes only the lid-open edge wake, corrects touch orientation, and enables DPU dithering on the top panel after copying `dts/qcs8550-ayn-thor.dts`. It also sets `lid-switch` on the power key so it can't wake the device with the lid closed (patches 1306 and 1307). It marks `usb_1` as a Type-C mode switch, so patch 0631 can run USB 2.0 from the UTMI clock while DisplayPort has all four lanes (#959).
+  notes: Armada fixes the hall-sensor pinctrl, makes only the lid-open edge wake, corrects touch orientation, and enables DPU dithering on the top panel after copying `dts/qcs8550-ayn-thor.dts`. It also sets `lid-switch` on the power key so it can't wake the device with the lid closed (patches 1306 and 1307). It marks `usb_1` as a Type-C mode switch, so patch 0631 can run USB 2.0 from the UTMI clock while DisplayPort has all four lanes (#959). It includes `dts/sm8550-gpu-hhg-opps.dtsi` for the Overclocked profile.
 - `dts/sm8650-ayaneo-common.dtsi.patch`
   source: armada
   notes: Armada keeps volume-up from waking the system, wires the upstream SY7758 driver, marks PCIe WAKE# active-low, idles the codec rails in LPM during s2idle, and keeps the RTC offset in an SDAM cell with the alarm enabled after copying `dts/sm8650-ayaneo-common.dtsi`.
@@ -1106,6 +1109,9 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: armada
   upstream: local
   notes: Fixes a livelock on the AYN Thor when a late IDLE_PATTERN_SENT interrupt latches after a DP unplug has gated the link clocks (#957).
+- `patches/0633-drm-msm-adreno-disable-GPU-OPPs-above-the-firmware-RPMh-levels.patch`
+  source: armada
+  upstream: local
 - `patches/0627-phy-qcom-qmp-combo-leave-the-USB-PCS-alone-in-DP-only-mode.patch`
   source: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/
   upstream: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/

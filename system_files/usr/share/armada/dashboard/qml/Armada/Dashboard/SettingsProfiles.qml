@@ -10,6 +10,9 @@ Column {
     spacing: Theme.u(10)
 
     readonly property var power: backend.options.power
+    // Steps above stock are offered only in the Overclocked profile, as the daemon enforces.
+    readonly property var gpuSteps: profile === "overclock" || !power.gpuStockMhz ? power.gpuMhz
+                                    : power.gpuMhz.filter(mhz => mhz <= power.gpuStockMhz)
     readonly property var limits: backend.powerLimits[profile] || { governor: "", underclock: "none", cpuMaxKhz: {}, gpuMaxMhz: 0, gpuMinMhz: 0 }
     readonly property var levels: ["none"].concat(Object.keys(power.underclocks || {})).concat(Object.keys(power.underclocks || {}).length ? ["custom"] : [])
 
@@ -41,6 +44,11 @@ Column {
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }
+    }
+
+    OverclockTuning {
+        visible: section.profile === "overclock"
+        backend: section.backend
     }
 
     Card {
@@ -96,7 +104,7 @@ Column {
     Card {
         width: parent.width
         title: "GPU"
-        visible: section.power.gpuMhz.length > 1
+        visible: section.gpuSteps.length > 1
         enabled: backend.settingsWritable
         opacity: enabled ? 1 : 0.5
         spacing: Theme.u(10)
@@ -105,14 +113,14 @@ Column {
             objectName: "slider-gpu-max"
             label: "Maximum"
             from: 0
-            to: section.power.gpuMhz.length - 1
+            to: section.gpuSteps.length - 1
             stepSize: 1
             snapMode: 1
-            notches: section.power.gpuMhz.length
-            value: section.stepIndex(section.power.gpuMhz, section.limits.gpuMaxMhz)
-            format: v => section.power.gpuMhz[Math.round(v)] + " MHz"
+            notches: section.gpuSteps.length
+            value: section.stepIndex(section.gpuSteps, section.limits.gpuMaxMhz)
+            format: v => section.gpuSteps[Math.round(v)] + " MHz"
             onMoved: v => {
-                const mhz = section.power.gpuMhz[Math.round(v)];
+                const mhz = section.gpuSteps[Math.round(v)];
                 const patch = { gpuMaxMhz: mhz };
                 if (section.limits.gpuMinMhz > mhz) patch.gpuMinMhz = mhz;
                 gpuWrites.push({ profile: section.profile, patch: patch });
@@ -121,14 +129,14 @@ Column {
         SliderRow {
             label: "Minimum"
             from: 0
-            to: section.power.gpuMhz.length - 1
+            to: section.gpuSteps.length - 1
             stepSize: 1
             snapMode: 1
-            notches: section.power.gpuMhz.length
-            value: section.stepIndex(section.power.gpuMhz, section.limits.gpuMinMhz)
-            format: v => section.power.gpuMhz[Math.round(v)] + " MHz"
+            notches: section.gpuSteps.length
+            value: section.stepIndex(section.gpuSteps, section.limits.gpuMinMhz)
+            format: v => section.gpuSteps[Math.round(v)] + " MHz"
             onMoved: v => {
-                const mhz = section.power.gpuMhz[Math.round(v)];
+                const mhz = section.gpuSteps[Math.round(v)];
                 const patch = { gpuMinMhz: mhz };
                 if (section.limits.gpuMaxMhz < mhz) patch.gpuMaxMhz = mhz;
                 gpuWrites.push({ profile: section.profile, patch: patch });

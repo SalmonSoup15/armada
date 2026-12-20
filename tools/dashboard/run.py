@@ -4,15 +4,18 @@
   run.py                      open the window
   run.py --page 2             start on a tab (0 quick, 1 power, 2 lighting, 3 monitor, 4 settings)
   run.py --settings system    start on a Settings category (game, profiles, controller, system, screens, about)
+  run.py --set profile='"overclock"'   set a backend property (JSON) first; repeatable
+  run.py --call startOverclockTune     call a backend function after loading; repeatable
   run.py --grab out.png       save a screenshot after the entrance animations settle
   run.py --frames dir --to 1  save frames while switching from --page to --to
   run.py --device             use the device backend (needs D-Bus and sysfs)
 """
 import argparse
+import json
 import pathlib
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QMetaObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
@@ -41,16 +44,23 @@ def main():
     parser.add_argument("--settle", type=int, default=2500, help="ms before capturing")
     parser.add_argument("--device", action="store_true")
     parser.add_argument("--settings")
+    parser.add_argument("--set", action="append", default=[], metavar="NAME=JSON")
+    parser.add_argument("--call", action="append", default=[], metavar="FUNCTION")
     args = parser.parse_args()
 
     app = QGuiApplication(sys.argv)
     engine = QQmlApplicationEngine()
     try:
-        root, _backend = load(engine, mock=not args.device, page=4 if args.settings else args.page)
+        root, backend = load(engine, mock=not args.device, page=4 if args.settings else args.page)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         return 1
     win = shiboken6.wrapInstance(shiboken6.getCppPointer(root)[0], QQuickWindow)
+    for assignment in args.set:
+        name, _, value = assignment.partition("=")
+        backend.setProperty(name, json.loads(value))
+    for function in args.call:
+        QMetaObject.invokeMethod(backend, function)
     if args.settings:
         page = find_item(win.contentItem(), "settings-page")
         if page is None:

@@ -100,7 +100,9 @@ def power(path, env, glob):
         if len(parts) == 3 and parts[0] == "underclock" and parts[1] == soc:
             underclocks[parts[2]] = {k: int(v) for k, v in parser.items(section)
                                      if k.startswith("cpu_max_policy") and v.strip().isdigit()}
-    return {"cpuPolicies": policies, "gpuMhz": gpu, "governors": governors,
+    stock = str(env.get("ARMADA_GPU_STOCK_MAX_MHZ", "")).strip()
+    stock_mhz = max([mhz for mhz in gpu if stock.isdigit() and mhz <= int(stock)] or gpu[-1:] or [0])
+    return {"cpuPolicies": policies, "gpuMhz": gpu, "gpuStockMhz": stock_mhz, "governors": governors,
             "underclocks": underclocks, "maxPwm": parser.getint("fan", "max_pwm", fallback=255)}
 
 

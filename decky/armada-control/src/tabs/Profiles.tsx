@@ -5,6 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { CreateCurveModal } from "../components/CreateCurveModal";
 import { FanCurveEditorModal } from "../components/FanCurveEditorModal";
 import { LoadingState } from "../components/LoadingState";
+import { OverclockTuning } from "../components/OverclockTuning";
 import { ButtonRow, SectionDescription } from "../components/widgets";
 import type { BackendState } from "../hooks/useBackendState";
 import { t, translateLabel } from "../i18n";
@@ -59,6 +60,7 @@ export function Profiles({ config, setConfig, state }: {
         {translateLabel(profile.label || titleCase(id))}
       </ButtonRow>)}
     </PanelSection>
+    {config.overclockOffered ? <OverclockTuning /> : null}
     <PanelSection title={t("profiles.fans")}>
       <SectionDescription>{t("profiles.fansDescription")}</SectionDescription>
       {error ? <>

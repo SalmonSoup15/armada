@@ -114,3 +114,19 @@ suspended with the lid closed do not wake the device.
 +	 */
 +	mode-switch;
  };
+
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: qcom: ayn-thor: add GPU OPPs above 680 MHz
+
+Include the GPU steps up to 1 GHz from Qualcomm's handheld Adreno 740
+table. Armada keeps its power profiles at the stock 680 MHz and only the
+Overclocked profile uses these, up to the step this chip passed in tuning.
+
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
+@@ -492,3 +492,5 @@
+ 	 */
+ 	mode-switch;
+ };
++
++#include "sm8550-gpu-hhg-opps.dtsi"

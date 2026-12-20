@@ -53,7 +53,8 @@ Page {
             Repeater {
                 model: [
                     { k: "CPU limit", v: Math.round(page.info.cpuMax * 100) + "%" },
-                    { k: "GPU limit", v: Math.round(page.info.gpuMax * 100) + "%" },
+                    { k: "GPU limit", v: page.backend.profile === "overclock" && (page.backend.powerLimits.overclock || {}).gpuMaxMhz
+                                         ? page.backend.powerLimits.overclock.gpuMaxMhz + " MHz" : Math.round(page.info.gpuMax * 100) + "%" },
                     { k: "Governor", v: page.cap(page.info.governor) },
                     { k: "Fan curve", v: page.curve(page.info.fanCurve).label }
                 ]

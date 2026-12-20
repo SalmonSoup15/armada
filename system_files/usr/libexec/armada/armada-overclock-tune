@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Tunes the Overclocked profile for this chip; see armada_overclock."""
+import sys
+
+sys.path.insert(0, "/usr/lib/armada")
+import armada_overclock  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(armada_overclock.main(sys.argv))

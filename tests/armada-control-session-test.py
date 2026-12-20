@@ -261,6 +261,39 @@ with tempfile.TemporaryDirectory() as tmp:
     refused({"action": "set_charging_fan_pwm", "pwm": 999})
     refused({"action": "set_charging_fan_pwm", "pwm": True})
 
+    # Overclocking: clocks above stock only in the Overclocked profile, and only where offered.
+    (devfreq / "available_frequencies").write_text("680000000 220000000 401000000 719000000 794000000\n")
+    stock_env = {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550", "ARMADA_GPU_STOCK_MAX_MHZ": "680"}
+    control.device_env = lambda: dict(stock_env)
+    assert "invalid power profile" in refused({"action": "set_profile_limits", "profile": "overclock", "gpuMaxMhz": 719})
+    assert control.handle_session({"action": "get_overclock_tune"}, Conn(1000))["offered"] is False
+    assert "no overclock" in refused({"action": "start_overclock_tune"})
+    control.device_env = lambda: dict(stock_env, ARMADA_OVERCLOCK="1")
+    assert "invalid GPU limit" in refused({"action": "set_profile_limits", "profile": "performance", "gpuMaxMhz": 719})
+    control.handle_session({"action": "set_profile_limits", "profile": "overclock", "gpuMaxMhz": 794}, Conn(1000))
+    saved = configparser.ConfigParser(interpolation=None)
+    saved.read(local)
+    assert saved["profile.overclock"]["gpu_max_mhz"] == "794"
+    control.armada_overclock.STATE_FILE = tmp / "var/overclock.json"
+    control.armada_overclock.LOCK_FILE = tmp / "run/overclock-tune.lock"
+    starts = []
+    control.armada_overclock.Tuner.check = lambda self: "Close the game first."
+    state = control.handle_session({"action": "get_overclock_tune"}, Conn(1000))
+    assert state["offered"] is True and state["blocked"] == "Close the game first." and state["running"] is False
+    assert "Close the game" in refused({"action": "start_overclock_tune"})
+    control.armada_overclock.Tuner.check = lambda self: ""
+    control.run = lambda command, timeout=20: starts.append(command)
+    control.handle_session({"action": "start_overclock_tune"}, Conn(1000))
+    assert starts[-1] == ["/usr/bin/systemctl", "start", "--no-block", "armada-overclock-tune.service"], starts
+    control.handle_session({"action": "cancel_overclock_tune"}, Conn(1000))
+    assert starts[-1][1:3] == ["stop", "--no-block"]
+    control.handle_session({"action": "reset_overclock_tune"}, Conn(1000))
+    saved = configparser.ConfigParser(interpolation=None)
+    saved.read(local)
+    assert "gpu_max_mhz" not in saved["profile.overclock"] if saved.has_section("profile.overclock") else True
+    assert starts[-1] == ["/usr/bin/armada-power", "reload"]
+    control.run = lambda command, timeout=20: commands.append(command)
+
     # System toggles reuse the root handlers, with strict types.
     for action in ("set_mtp_enabled", "set_swipe_gestures_enabled", "set_gyro_enabled", "set_bottom_screen_enabled"):
         assert "true or false" in refused({"action": action, "enabled": "yes"}), action

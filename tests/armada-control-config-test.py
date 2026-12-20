@@ -26,7 +26,7 @@ INITIAL_KEYS = {
     "launchPlugins", "envPresets", "perf", "cpuDeviceClass", "rgbSupported", "hdrSupported", "autoHdrSupported",
     "protonDefaults",
 }
-PROFILES_KEYS = {"power", "powerDefaults", "freqLimits"}
+PROFILES_KEYS = {"power", "powerDefaults", "freqLimits", "overclockOffered"}
 CONTROLLER_KEYS = {"controllerType", "controllerTypes", "calibratedAt", "hasCalibration", "gyro"}
 DEVICE_KEYS = {"panelCalibrationSupported", "chargingFanPwm", "chargingFanSupported"}
 EXPERIMENTAL_KEYS = {

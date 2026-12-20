@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/armada")
 import armada_auto_hdr
 import armada_game_tweaks
+import armada_overclock
 import armada_perf
 from armada_dashboard import buttons as armada_buttons
 
@@ -60,6 +61,7 @@ INPUTPLUMBER = "org.shadowblip.InputPlumber"
 COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
 BUTTONS_CHECK_INTERVAL = 10
 POWER_PROFILES = ("eco", "balanced", "performance")
+OVERCLOCK_UNIT = "armada-overclock-tune.service"
 BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL = 2
 BACKLIGHT_ROOT = Path("/sys/class/backlight")
 DRM_ROOT = Path("/sys/class/drm")
@@ -637,10 +639,34 @@ def action_set_bottom_screen_brightness(request):
     return {"brightness": applied}
 
 
+def known_profile(profile):
+    return profile in POWER_PROFILES or (profile == armada_overclock.PROFILE and overclock_offered())
+
+
+def gpu_stock_mhz(steps, env=None):
+    stock = str((env or device_env()).get("ARMADA_GPU_STOCK_MAX_MHZ", "")).strip()
+    if not steps:
+        return 0
+    if not stock.isdigit():
+        return steps[-1]
+    return max([mhz for mhz in steps if mhz <= int(stock)] or steps[:1])
+
+
+def overclock_offered(env=None):
+    env = env or device_env()
+    if env.get("ARMADA_OVERCLOCK", "") != "1":
+        return False
+    steps = gpu_steps_mhz()
+    if steps and steps[-1] > gpu_stock_mhz(steps, env):
+        return True
+    return (CPUFREQ_ROOT / "boost").exists() and any(
+        _numbers(path / "scaling_boost_frequencies") for path in CPUFREQ_ROOT.glob("policy[0-9]*"))
+
+
 def action_set_profile_fan_curve(request):
     profile = request.get("profile")
     curve = request.get("curve")
-    if profile not in POWER_PROFILES:
+    if not known_profile(profile):
         raise ValueError("invalid power profile")
     if not isinstance(curve, str) or not curve:
         raise ValueError("invalid fan curve")
@@ -884,7 +910,7 @@ def _local_power():
 
 def action_set_profile_limits(request):
     profile = request.get("profile")
-    if profile not in POWER_PROFILES:
+    if not known_profile(profile):
         raise ValueError("invalid power profile")
     section = f"profile.{profile}"
     merged = _merged_power()
@@ -919,6 +945,9 @@ def action_set_profile_limits(request):
             local.set(section, "cpu_underclock", "custom")
         local.remove_option(section, "cpu_max")
     steps = gpu_steps_mhz()
+    # Clocks above stock belong to the Overclocked profile, where tuning checks them.
+    if profile != armada_overclock.PROFILE:
+        steps = [mhz for mhz in steps if mhz <= gpu_stock_mhz(steps)]
     for key, ratio_key, field in (("gpu_min_mhz", "gpu_min", "gpuMinMhz"), ("gpu_max_mhz", "gpu_max", "gpuMaxMhz")):
         mhz = request.get(field)
         if mhz is None:
@@ -927,12 +956,61 @@ def action_set_profile_limits(request):
             raise ValueError("invalid GPU limit")
         local.set(section, key, str(mhz))
         local.remove_option(section, ratio_key)
+        if field == "gpuMaxMhz":
+            local.remove_option(section, "gpu_overclock_steps")
     low = local.get(section, "gpu_min_mhz", fallback=merged.get(section, "gpu_min_mhz", fallback=None))
     high = local.get(section, "gpu_max_mhz", fallback=merged.get(section, "gpu_max_mhz", fallback=None))
     if low and high and int(low) > int(high):
         raise ValueError("GPU minimum is above the maximum")
     _write_power(local)
     return {"profile": profile}
+
+
+def action_get_overclock_tune(request):
+    env = device_env()
+    state = armada_overclock.public_state()
+    offered = overclock_offered(env)
+    state["offered"] = offered
+    state["blocked"] = armada_overclock.Tuner(env).check() if offered and not state["running"] else ""
+    return state
+
+
+def action_start_overclock_tune(request):
+    env = device_env()
+    if not overclock_offered(env):
+        raise ValueError("this device has no overclock profile")
+    reason = armada_overclock.Tuner(env).check()
+    if reason:
+        raise ValueError(reason)
+    run(["/usr/bin/systemctl", "start", "--no-block", OVERCLOCK_UNIT])
+    return {"ok": True}
+
+
+def action_cancel_overclock_tune(request):
+    run(["/usr/bin/systemctl", "stop", "--no-block", OVERCLOCK_UNIT])
+    return {"ok": True}
+
+
+def action_reset_overclock_tune(request):
+    if armada_overclock.tuning_pid():
+        raise ValueError("tuning is running")
+    power = CONFIG_PATHS["power"]
+    previous = power.read_text(encoding="utf-8") if power.exists() else None
+    armada_overclock.reset(config=power)
+    try:
+        run(["/usr/bin/armada-power", "reload"], timeout=15)
+    except Exception:
+        if previous is not None:
+            atomic_write(power, previous)
+        raise
+    return {"ok": True}
+
+
+def action_dismiss_overclock_notice(request):
+    state = armada_overclock.load_state()
+    state["fallbackAt"] = 0
+    armada_overclock.save_state(state)
+    return {"ok": True}
 
 
 def action_set_charging_fan_pwm(request):
@@ -1466,6 +1544,11 @@ ACTIONS = {
     "reapply_perf": action_reapply_perf,
     "reload_input_ranges": action_reload_input_ranges,
     "restart_game_mode": action_restart_game_mode,
+    "get_overclock_tune": action_get_overclock_tune,
+    "start_overclock_tune": action_start_overclock_tune,
+    "cancel_overclock_tune": action_cancel_overclock_tune,
+    "reset_overclock_tune": action_reset_overclock_tune,
+    "dismiss_overclock_notice": action_dismiss_overclock_notice,
 }
 
 
@@ -1499,6 +1582,12 @@ SESSION_SETTINGS = {
     "patch_tweaks": action_patch_tweaks,
     "set_profile_limits": action_set_profile_limits,
     "set_charging_fan_pwm": action_set_charging_fan_pwm,
+    # The tuner's limits come from its own checks; callers can only start, stop or reset it.
+    "get_overclock_tune": action_get_overclock_tune,
+    "start_overclock_tune": action_start_overclock_tune,
+    "cancel_overclock_tune": action_cancel_overclock_tune,
+    "reset_overclock_tune": action_reset_overclock_tune,
+    "dismiss_overclock_notice": action_dismiss_overclock_notice,
     "get_rgb": action_get_rgb,
     "set_rgb": action_set_rgb,
     "set_bottom_screen_brightness": action_set_bottom_screen_brightness,

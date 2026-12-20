@@ -476,3 +476,13 @@ def freq_limits(env=None, sysfs=Path("/sys")):
 
 def restart_game_mode():
     return bool(call("restart_game_mode").get("ok"))
+
+
+def overclock_tune(action):
+    if action not in ("get", "start", "cancel", "reset", "dismiss"):
+        raise ValueError("invalid overclock action")
+    if action == "dismiss":
+        call("dismiss_overclock_notice")
+    elif action != "get":
+        call(f"{action}_overclock_tune")
+    return call("get_overclock_tune")
