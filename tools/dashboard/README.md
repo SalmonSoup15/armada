@@ -2,8 +2,12 @@
 
 A touch dashboard for the bottom screen of dual-screen handhelds, shown in
 Game Mode. It has five tabs: Quick Settings, Performance (profile, fan, CPU and
-GPU), Lighting, Performance Monitor, and Settings (screen buttons, bottom-screen
-options, about).
+GPU), Lighting, Performance Monitor, and Settings. Settings holds what Armada
+Control offers: game settings for all games or one (FEX preset and switches,
+host thunks, HDR, Turnip, CPU cores, priorities, scheduler), each profile's CPU
+and GPU limits, the charging fan minimum, controller emulation and gyro, USB
+file transfer, swipe gestures, sleep and desktop modes, restarting Game Mode,
+the screen buttons and bottom-screen options.
 
 ## Where it lives
 
@@ -40,14 +44,29 @@ release, so a refused or clamped write snaps back.
 | Top screen brightness | Steam, mirrored to `/run/armada/steam-state.json` by Armada Control | file watch | session socket `request_steam_brightness`, applied by Armada Control through Steam |
 | Screen buttons | `/etc/armada/buttons.json` | file watch | session socket `set_buttons` |
 | Bottom screen app | `/etc/armada/bottom-shell` | file watch | session socket `set_bottom_shell` |
+| Game settings (all games, or one) | `game-tweaks.json` (factory under `/usr/share`, changes in `/etc`) | file watch | session socket `patch_tweaks`; a running game's cores, priority and scheduler follow through `reapply_perf` |
+| Profile limits (governor, underclock, CPU and GPU caps), charging fan minimum | `power-profiles.conf` | file watch | session socket `set_profile_limits`, `set_charging_fan_pwm` |
+| Controller type, gyro | `/etc/armada/controller.conf`, `gyro.conf` | file watch, and the daemon's getters when Settings opens | session socket `set_controller_type`, `set_gyro_enabled`, `set_gyro_orientation` |
+| USB file transfer, swipe gestures, sleep mode, desktop mode, bottom screen on/off | systemd units, `/etc/armada/*.conf`, steamos-manager | file watch, and the daemon's getters when Settings opens | session socket, the same actions Armada Control's backend calls |
+| SSH | `sshd` | the daemon's getter | read-only here |
 | Current game | `/run/armada/perf-state.json`, name from the appmanifest | file watch, process check every 2 s | - |
 | Wi-Fi, Bluetooth | NetworkManager, BlueZ | `PropertiesChanged` | their D-Bus properties (polkit) |
 | Volume, microphone | PipeWire default sink and source (`wpctl`) | poll every 2 s | `wpctl` |
 | Clocks, loads, power, memory | sysfs, `/proc`, DRM fdinfo | sampled every second | - |
 
 The session socket (`/run/armada/session.sock`, group `armada`) accepts only the
-actions in `SESSION_SETTINGS` in `armada-control`, each validated by the same
-handler Armada Control uses. Root-only actions stay on `control.sock`.
+actions in `SESSION_SETTINGS` in `armada-control`. Each checks its input like
+the handler Armada Control uses; game settings, profile limits and the charging
+fan take only known keys and values the hardware offers, since any process of
+the session user can reach the socket. SSH stays on `control.sock`: from the
+session socket, any such process could open a network login.
+
+Not on the dashboard: Steam's own per-game settings (compatibility tool,
+resolution, default Proton, low-power downloads), which only Armada Control's
+frontend can set through Steam; and stick calibration, refresh-rate calibration
+and sleep logs, which Armada Control runs as root and step through
+interactively. Environment variables show read-only, since adding one needs a
+keyboard.
 
 Steam owns the top screen's brightness and keeps its own slider value, so the
 dashboard never writes that backlight. Armada Control's frontend

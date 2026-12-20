@@ -84,6 +84,17 @@ def main():
           color_after != color_before and 0.15 < hue < 0.35, f"{color_before} -> {color_after}, hue {hue:.2f}")
 
     tap(center(item("tab-4")))
+    tap(center(item("category-profiles")))
+    check("settings: category rail switches by touch", item("settings-page").property("category") == "profiles")
+
+    tap(center(item("category-game")))
+    # The FEX preset row: All games' choices are Default, Fast, Compatible, Custom.
+    tap(center(item("choice-fex"), fx=3 / 8, fy=0.75))
+    tweaks = backend.property("tweaks")
+    tweaks = tweaks.toVariant() if hasattr(tweaks, "toVariant") else tweaks
+    check("settings: FEX preset picked by touch", tweaks["global"].get("fexProfile") == "fast", str(tweaks["global"]))
+
+    tap(center(item("category-screens")))
     tap(center(item("corner-bottomLeft")))
     tap(center(item("action-QuickAccess")))
     mapping = backend.property("buttonMapping")

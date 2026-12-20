@@ -666,6 +666,289 @@ def action_set_profile_fan_curve(request):
     return {"profile": profile, "curve": curve}
 
 
+FEX_PROFILES_PATH = Path("/usr/share/armada/fex-profiles.json")
+FEX_SWITCHES = ("TSOEnabled", "X87ReducedPrecision", "Multiblock", "VectorTSOEnabled",
+                "MemcpySetTSOEnabled", "HalfBarrierTSOEnabled")
+HOST_THUNKS = ("Vulkan", "GL", "drm")
+HDR_MODES = ("game", "auto", "off")
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+TURNIP_DRIVER = re.compile(r"(user:)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+MAX_TWEAK_CHANGES = 64
+
+
+def fex_profile_names():
+    try:
+        profiles = json.loads(FEX_PROFILES_PATH.read_text(encoding="utf-8")).get("profiles")
+    except (OSError, ValueError, AttributeError):
+        profiles = None
+    return set(profiles) if isinstance(profiles, dict) else {"default"}
+
+
+def _cores_value(value):
+    if not isinstance(value, str):
+        raise ValueError("invalid cores")
+    armada_perf.resolve_cores(value)
+    return value
+
+
+def _nice_value(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not armada_perf.NICE_MIN <= value <= armada_perf.NICE_MAX:
+        raise ValueError("invalid nice")
+    return value
+
+
+def _bool_value(value):
+    if not isinstance(value, bool):
+        raise ValueError("expected true or false")
+    return value
+
+
+def _choice(choices):
+    def check(value):
+        if value not in choices:
+            raise ValueError("invalid choice")
+        return value
+    return check
+
+
+def _fex_config(value):
+    if not isinstance(value, dict) or any(k not in FEX_SWITCHES or v not in ("0", "1") for k, v in value.items()):
+        raise ValueError("invalid FEX settings")
+    return value
+
+
+def _thunks(value):
+    if not isinstance(value, dict) or any(k not in HOST_THUNKS or not isinstance(v, bool) for k, v in value.items()):
+        raise ValueError("invalid thunks")
+    return value
+
+
+def _env(value):
+    if not isinstance(value, dict) or len(value) > 64:
+        raise ValueError("invalid environment")
+    for key, item in value.items():
+        if not ENV_NAME.fullmatch(key) or not (item is None or (isinstance(item, str) and len(item) <= 4096)):
+            raise ValueError("invalid environment variable")
+    return value
+
+
+def _turnip(value):
+    if not isinstance(value, str) or not TURNIP_DRIVER.fullmatch(value):
+        raise ValueError("invalid Turnip driver")
+    return value
+
+
+def _name(value):
+    if not isinstance(value, str) or len(value) > 200:
+        raise ValueError("invalid name")
+    return value
+
+
+# The game settings the session may change; the steamCompatTool, steamResolution,
+# windowsCompatTool and autoApplyCompat mirrors stay Armada Control's, which sets them in Steam.
+TWEAK_KEYS = {
+    "enabled": _bool_value,
+    "name": _name,
+    "fexProfile": lambda v: _choice(fex_profile_names() | {"custom"})(v),
+    "fexConfig": _fex_config,
+    "thunks": _thunks,
+    "hdr": _choice(HDR_MODES),
+    "turnipDriver": _turnip,
+    "env": _env,
+    "cores": _cores_value,
+    "gamescopeCores": _cores_value,
+    "wineTopology": _bool_value,
+    "nice": _nice_value,
+    "gamescopeNice": _nice_value,
+    "scheduler": _choice(armada_perf.SCHEDULERS),
+    "gamescopeVulkanRealtime": _bool_value,
+}
+GAME_ONLY_KEYS = {"enabled", "name"}
+GLOBAL_ONLY_KEYS = {"gamescopeVulkanRealtime"}
+
+
+def _tweak_change(change):
+    if not isinstance(change, dict):
+        raise ValueError("invalid tweaks change")
+    path = change.get("path")
+    if not isinstance(path, list) or not all(isinstance(part, str) for part in path):
+        raise ValueError("invalid tweaks path")
+    if path[:1] == ["global"] and len(path) == 2:
+        scope, key = "global", path[1]
+    elif path[:1] == ["games"] and len(path) == 3 and path[1].isdigit():
+        scope, key = path[1], path[2]
+    elif path[:1] == ["games"] and len(path) == 2 and path[1].isdigit() and change.get("remove") is True:
+        return path, None, True
+    else:
+        raise ValueError("invalid tweaks path")
+    if key not in TWEAK_KEYS or (scope == "global" and key in GAME_ONLY_KEYS) \
+            or (scope != "global" and key in GLOBAL_ONLY_KEYS):
+        raise ValueError(f"{key} cannot be changed here")
+    if set(change) == {"path", "remove"} and change["remove"] is True:
+        return path, None, True
+    if set(change) != {"path", "value"}:
+        raise ValueError("invalid tweaks change")
+    return path, TWEAK_KEYS[key](change["value"]), False
+
+
+def action_patch_tweaks(request):
+    changes = request.get("changes")
+    if not isinstance(changes, list) or not changes or len(changes) > MAX_TWEAK_CHANGES:
+        raise ValueError("invalid tweaks changes")
+    # Validate the whole patch before writing any of it.
+    checked = [_tweak_change(change) for change in changes]
+    data = armada_game_tweaks.load()
+    for path, value, remove in checked:
+        current = data
+        for part in path[:-1]:
+            if not isinstance(current.get(part), dict):
+                current[part] = {}
+            current = current[part]
+        if remove:
+            current.pop(path[-1], None)
+        else:
+            current[path[-1]] = value
+    clean = armada_game_tweaks.remove_factory_values(data, armada_game_tweaks.load_defaults())
+    atomic_write(CONFIG_PATHS["tweaks"], json.dumps(clean, indent=2, sort_keys=True) + "\n")
+    PERF.refresh(keep_override=True)
+    return {"ok": True}
+
+
+CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
+DEVFREQ_ROOT = Path("/sys/class/devfreq")
+
+
+def _numbers(path):
+    try:
+        return [int(v) for v in path.read_text(encoding="utf-8").split()]
+    except (OSError, ValueError):
+        return []
+
+
+def cpu_policies():
+    policies = {}
+    for path in sorted(CPUFREQ_ROOT.glob("policy[0-9]*")):
+        steps = _numbers(path / "scaling_available_frequencies")
+        if steps:
+            policies[path.name.removeprefix("policy")] = sorted(steps)
+    return policies
+
+
+def gpu_steps_mhz():
+    for path in sorted(DEVFREQ_ROOT.glob("*.gpu")):
+        steps = _numbers(path / "available_frequencies")
+        if steps:
+            return sorted({hz // 1_000_000 for hz in steps})
+    return []
+
+
+def cpu_governors():
+    try:
+        names = (CPUFREQ_ROOT / "policy0/scaling_available_governors").read_text(encoding="utf-8").split()
+    except OSError:
+        return []
+    return [name for name in names if name != "userspace"]
+
+
+def _merged_power():
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    parser.read([path for path in (POWER_FACTORY_PATH, CONFIG_PATHS["power"]) if path.exists()])
+    return parser
+
+
+def _write_power(local):
+    power = CONFIG_PATHS["power"]
+    previous = power.read_text(encoding="utf-8") if power.exists() else None
+    text = io.StringIO()
+    local.write(text)
+    atomic_write(power, text.getvalue())
+    try:
+        run(["/usr/bin/armada-power", "reload"], timeout=15)
+    except Exception:
+        # powerd refused the file: put the last good one back.
+        if previous is None:
+            power.unlink(missing_ok=True)
+        else:
+            atomic_write(power, previous)
+        raise
+
+
+def _local_power():
+    local = configparser.ConfigParser(interpolation=None)
+    local.optionxform = str
+    if CONFIG_PATHS["power"].exists():
+        local.read(CONFIG_PATHS["power"])
+    return local
+
+
+def action_set_profile_limits(request):
+    profile = request.get("profile")
+    if profile not in POWER_PROFILES:
+        raise ValueError("invalid power profile")
+    section = f"profile.{profile}"
+    merged = _merged_power()
+    local = _local_power()
+    if not local.has_section(section):
+        local.add_section(section)
+    soc = device_env().get("ARMADA_SOC_CLASS", "")
+    levels = sorted(s.split(".", 2)[2] for s in merged.sections() if s.startswith(f"underclock.{soc}."))
+    governor = request.get("governor")
+    if governor is not None:
+        if governor not in cpu_governors():
+            raise ValueError("invalid CPU governor")
+        local.set(section, "cpu_governor", governor)
+    underclock = request.get("underclock")
+    if underclock is not None:
+        if underclock not in ["none", *levels]:
+            raise ValueError("invalid CPU underclock")
+        local.set(section, "cpu_underclock", underclock)
+        # A preset replaces the per-cluster caps.
+        for key in [k for k in local.options(section) if k.startswith("cpu_max_policy")]:
+            local.remove_option(section, key)
+    caps = request.get("cpuMaxKhz")
+    if caps is not None:
+        policies = cpu_policies()
+        if not isinstance(caps, dict) or not caps:
+            raise ValueError("invalid CPU limits")
+        for policy, khz in caps.items():
+            if str(policy) not in policies or khz not in policies[str(policy)]:
+                raise ValueError("invalid CPU limit")
+            local.set(section, f"cpu_max_policy{policy}", str(khz))
+        if levels:
+            local.set(section, "cpu_underclock", "custom")
+        local.remove_option(section, "cpu_max")
+    steps = gpu_steps_mhz()
+    for key, ratio_key, field in (("gpu_min_mhz", "gpu_min", "gpuMinMhz"), ("gpu_max_mhz", "gpu_max", "gpuMaxMhz")):
+        mhz = request.get(field)
+        if mhz is None:
+            continue
+        if mhz not in steps:
+            raise ValueError("invalid GPU limit")
+        local.set(section, key, str(mhz))
+        local.remove_option(section, ratio_key)
+    low = local.get(section, "gpu_min_mhz", fallback=merged.get(section, "gpu_min_mhz", fallback=None))
+    high = local.get(section, "gpu_max_mhz", fallback=merged.get(section, "gpu_max_mhz", fallback=None))
+    if low and high and int(low) > int(high):
+        raise ValueError("GPU minimum is above the maximum")
+    _write_power(local)
+    return {"profile": profile}
+
+
+def action_set_charging_fan_pwm(request):
+    pwm = request.get("pwm")
+    merged = _merged_power()
+    top = merged.getint("fan", "max_pwm", fallback=255)
+    if not isinstance(pwm, int) or isinstance(pwm, bool) or not 0 <= pwm <= top:
+        raise ValueError("invalid charging fan speed")
+    local = _local_power()
+    if not local.has_section("fan"):
+        local.add_section("fan")
+    local.set("fan", "charging_pwm", str(pwm))
+    _write_power(local)
+    return {"pwm": pwm}
+
+
 def bottom_shell():
     try:
         value = BOTTOM_SHELL_PATH.read_text(encoding="utf-8").strip()
@@ -1186,7 +1469,36 @@ ACTIONS = {
 }
 
 
+def _strict_bool(handler):
+    def checked(request):
+        if not isinstance(request.get("enabled"), bool):
+            raise ValueError("enabled must be true or false")
+        return handler(request)
+    return checked
+
+
+# SSH stays off this list: any session process could open a network login with it.
 SESSION_SETTINGS = {
+    "get_ssh_enabled": action_get_ssh_enabled,
+    "get_mtp_enabled": action_get_mtp_enabled,
+    "set_mtp_enabled": _strict_bool(action_set_mtp_enabled),
+    "get_swipe_gestures_enabled": action_get_swipe_gestures_enabled,
+    "set_swipe_gestures_enabled": _strict_bool(action_set_swipe_gestures_enabled),
+    "get_gyro": action_get_gyro,
+    "set_gyro_enabled": _strict_bool(action_set_gyro_enabled),
+    "set_gyro_orientation": action_set_gyro_orientation,
+    "get_controller_type": action_get_controller_type,
+    "set_controller_type": action_set_controller_type,
+    "get_desktop_mode": action_get_desktop_mode,
+    "set_desktop_mode": action_set_desktop_mode,
+    "set_sleep_mode": action_set_sleep_mode,
+    "restart_game_mode": action_restart_game_mode,
+    "get_abl_version": action_get_abl_version,
+    "get_bottom_screen_enabled": action_get_bottom_screen_enabled,
+    "set_bottom_screen_enabled": _strict_bool(action_set_bottom_screen_enabled),
+    "patch_tweaks": action_patch_tweaks,
+    "set_profile_limits": action_set_profile_limits,
+    "set_charging_fan_pwm": action_set_charging_fan_pwm,
     "get_rgb": action_get_rgb,
     "set_rgb": action_set_rgb,
     "set_bottom_screen_brightness": action_set_bottom_screen_brightness,

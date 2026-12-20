@@ -27,7 +27,8 @@ Item {
     Rectangle {
         id: screen
         anchors.centerIn: parent
-        width: parent.width * 0.46
+        // Whatever the corner chips leave, so their labels stay inside.
+        width: Math.max(Theme.u(110), Math.min(parent.width * 0.46, parent.width - 2 * (Theme.u(136) + Theme.u(22))))
         height: parent.height * 0.62
         radius: Theme.u(8)
         color: "#0c0f14"
@@ -60,7 +61,7 @@ Item {
             readonly property bool changed: action !== info.source
             readonly property bool current: root.selected === modelData
 
-            width: Theme.u(150)
+            width: Theme.u(136)
             height: Theme.u(58)
             x: pos.x === 0 ? screen.x - width - Theme.u(10) : screen.x + screen.width + Theme.u(10)
             y: pos.y === 0 ? screen.y - Theme.u(4) : screen.y + screen.height - height + Theme.u(4)

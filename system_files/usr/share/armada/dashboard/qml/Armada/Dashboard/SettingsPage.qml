@@ -2,18 +2,67 @@ import QtQuick
 
 Page {
     id: page
+    objectName: "settings-page"
     required property QtObject backend
     property string corner: ""
+    property string category: "game"
+
+    readonly property var categories: [
+        { id: "game", label: "Games", icon: "gamepad" },
+        { id: "profiles", label: "Profiles", icon: "gauge" },
+        { id: "controller", label: "Controller", icon: "bolt" },
+        { id: "system", label: "System", icon: "power" },
+        { id: "screens", label: "Screens", icon: "display" },
+        { id: "about", label: "About", icon: "sliders" }
+    ]
+
+    railWidth: Theme.u(128)
+    rail: Repeater {
+        model: page.categories
+        RailButton {
+            required property var modelData
+            objectName: "category-" + modelData.id
+            text: modelData.label
+            icon: modelData.icon
+            selected: page.category === modelData.id
+            onTapped: {
+                page.category = modelData.id;
+                page.corner = "";
+                page.scrollToTop();
+            }
+        }
+    }
+
+
+    Label {
+        visible: !page.backend.settingsWritable
+        width: parent.width
+        text: "Armada's control service is not reachable, so these settings are read-only here. Armada Control can still change them."
+        size: 13
+        color: Theme.warn
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+    }
+
+    SettingsGame { visible: page.category === "game"; backend: page.backend }
+    SettingsProfiles { visible: page.category === "profiles"; backend: page.backend }
+    SettingsController { visible: page.category === "controller"; backend: page.backend }
+    SettingsSystem { visible: page.category === "system"; backend: page.backend }
 
     readonly property var dimChoices: [0, 30, 60, 300]
     readonly property var actionOrder: ["Guide", "QuickAccess", "Select", "Start", "Screenshot",
                                         "LeftPaddle1", "RightPaddle1", "LeftPaddle2", "RightPaddle2", "None"]
 
-    onActiveChanged: if (!active) corner = ""
+    onActiveChanged: {
+        if (!active)
+            corner = "";
+        else if (backend.loadSystem)
+            backend.loadSystem();
+    }
 
     Card {
         width: parent.width
-        visible: page.backend.buttonsAvailable
+        visible: page.category === "screens" && page.backend.buttonsAvailable
         title: "Screen buttons"
         trailing: "Tap a button to change it"
         spacing: Theme.u(12)
@@ -115,6 +164,7 @@ Page {
 
     Card {
         width: parent.width
+        visible: page.category === "screens"
         title: "Bottom screen"
         spacing: Theme.u(10)
 
@@ -139,10 +189,19 @@ Page {
             currentIndex: Math.min(3, page.backend.startPage)
             onActivated: i => page.backend.setPref("startPage", i)
         }
+
+        ConfirmRow {
+            visible: page.backend.settingsWritable
+            label: "Turn off the bottom screen"
+            description: "Turn it back on in Armada Control"
+            action: "Turn off"
+            onConfirmed: page.backend.setSystem("bottomScreen", false)
+        }
     }
 
     Card {
         width: parent.width
+        visible: page.category === "screens"
         title: "Display"
 
         SettingRow {
@@ -166,19 +225,21 @@ Page {
 
     Card {
         width: parent.width
+        visible: page.category === "about"
         title: "About"
 
         Repeater {
             model: [
                 { k: "Device", v: page.backend.deviceName },
                 { k: "Chip", v: page.backend.socName },
-                { k: "Armada", v: page.backend.armadaVersion || "Unknown" }
+                { k: "Armada", v: page.backend.armadaVersion || "Unknown" },
+                { k: "Bootloader (ABL)", v: page.backend.system.ablVersion || "Unknown" }
             ]
             SettingRow {
                 required property var modelData
                 required property int index
                 label: modelData.k
-                divider: index < 2
+                divider: index < 3
                 Label { text: modelData.v; size: 15; color: Theme.text2 }
             }
         }

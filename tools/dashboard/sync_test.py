@@ -99,11 +99,23 @@ def start_session_daemon():
     control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
     control.armada_buttons.SETTINGS = etc / "buttons.json"
     control.armada_buttons.DEFAULT_PROFILE = ROOT / "default.yaml"
-    control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor"}
+    control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550"}
+    control.armada_game_tweaks.DEFAULTS_CONFIG = ROOT / "usr/share/armada/game-tweaks.json"
+    control.armada_game_tweaks.OVERRIDES_CONFIG = etc / "game-tweaks.json"
+    control.CONFIG_PATHS["tweaks"] = etc / "game-tweaks.json"
+    control.FEX_PROFILES_PATH = ROOT / "usr/share/armada/fex-profiles.json"
+    control.CPUFREQ_ROOT = ROOT / "sys/devices/system/cpu/cpufreq"
+    control.DEVFREQ_ROOT = ROOT / "sys/class/devfreq"
+    control.GYRO_CONFIG = etc / "gyro.conf"
+    control.SSC_DATA = ROOT / "usr/share/armada/ssc"
+    control.armada_perf.online_cpus = lambda: list(range(8))
+    control.armada_perf.device_env = lambda: {"ARMADA_BIG_CORES": "3-6", "ARMADA_PRIME_CORES": "7"}
+    control.PERF = type("Perf", (), {"refresh": lambda self, keep_override=False: None,
+                                     "reapply": lambda self: {"ok": True}})()
     control.apply_bottom_screen_brightness = lambda value: value
     control.rgb_supported = lambda: True
     control.run = lambda command, timeout=20: None
-    control.session_systemctl = lambda *args, **kwargs: None
+    control.session_systemctl = lambda *args, **kwargs: subprocess.CompletedProcess(args, 1)
 
     def run_rgb(command):
         # What armada-rgb saves for "set --key value ...".
@@ -158,10 +170,20 @@ def main():
     steam.exchange(70)
     inputplumber = start_session_daemon()
     steps = [220, 285, 350, 401, 492, 545, 599, 615, 680]
+    for policy, cpus, khz in (("0", "0 1 2", "307200 1555200 2016000"), ("3", "3 4 5 6", "499200 2054400 2803200"),
+                              ("7", "7", "595200 2496000 3187200")):
+        put(f"/sys/devices/system/cpu/cpufreq/policy{policy}/scaling_available_frequencies", khz + "\n")
+        put(f"/sys/devices/system/cpu/cpufreq/policy{policy}/related_cpus", cpus + "\n")
+        put(f"/sys/devices/system/cpu/cpufreq/policy{policy}/scaling_cur_freq", khz.split()[1] + "\n")
+    put("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors", "userspace schedutil performance powersave\n")
+    for name in ("game-tweaks.json", "fex-profiles.json"):
+        shutil.copy(REPO / "system_files/usr/share/armada" / name, ROOT / "usr/share/armada" / name)
+    (ROOT / "usr/share/armada/ssc/ayn-thor").mkdir(parents=True)
     put("/sys/class/devfreq/3d00000.gpu/available_frequencies", " ".join(str(m * 1000000) for m in steps) + "\n")
     put("/sys/class/devfreq/3d00000.gpu/cur_freq", "492000000\n")
     stub = ROOT / "device-env"
     stub.write_text("#!/bin/sh\necho ARMADA_DEVICE_NAME=\"'AYN Thor'\"\necho ARMADA_SOC_CLASS=SM8550\n"
+                    "echo ARMADA_LITTLE_CORES=0-2\necho ARMADA_BIG_CORES=3-6\necho ARMADA_PRIME_CORES=7\n"
                     "echo ARMADA_DEVICE_TAGS=ayn,ayn-thor,SM8550,dual-screen,rgb\n")
     stub.chmod(0o755)
     os.environ["ARMADA_DEVICE_ENV"] = str(stub)
@@ -322,6 +344,7 @@ def main():
         QTest.touchEvent(win, touch).release(0, point).commit()
         QTest.qWait(600)
 
+    tap(item("category-screens"))
     tap(item("corner-bottomRight"))
     tap(item("action-Screenshot"))
     QTest.qWait(500)
@@ -341,6 +364,77 @@ def main():
     backend.setBottomShell("plasma")
     check("bottom screen app choice is saved", wait_for(backend, "bottomShell", "plasma")
           and (ROOT / "etc/armada/bottom-shell").read_text() == "plasma\n")
+
+    # Everything else Armada Control sets, through the same files and daemon actions.
+    def var(name):
+        value = backend.property(name)
+        return value.toVariant() if hasattr(value, "toVariant") else value
+
+    def wait_var(name, test, timeout=3000):
+        waited = 0
+        while waited < timeout:
+            try:
+                if test(var(name)):
+                    return True
+            except (KeyError, TypeError, AttributeError):
+                pass
+            QTest.qWait(50)
+            waited += 50
+        return False
+
+    def wait_file(path, text, timeout=3000):
+        waited = 0
+        while waited < timeout:
+            if path.exists() and text in path.read_text():
+                return True
+            QTest.qWait(50)
+            waited += 50
+        return False
+
+    opts = var("options")
+    check("offers Armada Control's FEX presets, core sets and frequency steps",
+          [p["id"] for p in opts["fexProfiles"]] == ["default", "fast", "compatible"]
+          and opts["corePresets"] == ["all", "big", "prime", "little"]
+          and [p["label"] for p in opts["power"]["cpuPolicies"]] == ["Little (CPU 0-2)", "Big (CPU 3-6)", "Prime (CPU 7)"]
+          and opts["power"]["gpuMhz"] == steps and "userspace" not in opts["power"]["governors"],
+          json.dumps({k: opts[k] for k in ("fexProfiles", "power")})[:900])
+
+    tweaks_file = ROOT / "etc/armada/game-tweaks.json"
+    backend.setTweak("global", "fexProfile", "fast")
+    backend.setTweak("252950", "cores", "big")
+    check("dashboard game settings land in game-tweaks.json",
+          wait_var("tweaks", lambda t: t["global"]["fexProfile"] == "fast" and t["games"]["252950"]["cores"] == "big")
+          and json.loads(tweaks_file.read_text())["games"]["252950"]["cores"] == "big")
+    put("/etc/armada/game-tweaks.json", json.dumps({"global": {}, "games": {"252950": {"fexProfile": "compatible"}}}))
+    check("follows game settings changed in Armada Control",
+          wait_var("tweaks", lambda t: t["games"]["252950"].get("fexProfile") == "compatible"
+                   and t["global"]["fexProfile"] == "default"))
+    backend.clearTweak("252950", "fexProfile")
+    check("Inherit removes the game's own value",
+          wait_var("tweaks", lambda t: "fexProfile" not in t["games"].get("252950", {})))
+
+    power_file = ROOT / "etc/armada/power-profiles.conf"
+    backend.setProfileLimits("balanced", {"gpuMaxMhz": 401, "cpuMaxKhz": {"3": 2054400}})
+    check("dashboard profile limits land in power-profiles.conf",
+          wait_var("powerLimits", lambda l: l["balanced"]["gpuMaxMhz"] == 401 and l["balanced"]["cpuMaxKhz"]["3"] == 2054400
+                   and l["balanced"]["underclock"] == "custom")
+          and "gpu_max_mhz = 401" in power_file.read_text())
+    backend.setChargingFan(25)
+    check("charging fan minimum is saved", wait_file(power_file, "charging_pwm = 64")
+          and wait_var("chargingFanPercent", lambda v: v == 25), power_file.read_text())
+
+    check("reads the gyro through the daemon", wait_var("system", lambda s: s["gyroSupported"] is True))
+    backend.setSystem("gyro", False)
+    gyro_file = ROOT / "etc/armada/gyro.conf"
+    check("dashboard gyro switch writes gyro.conf",
+          wait_file(gyro_file, "ARMADA_GYRO=0") and wait_var("system", lambda s: s["gyro"] is False))
+    put("/etc/armada/gyro.conf", "ARMADA_GYRO=1\n")
+    check("follows the gyro switched in Armada Control", wait_var("system", lambda s: s["gyro"] is True))
+
+    win.setProperty("currentIndex", 4)
+    QTest.qWait(700)
+    tap(item("category-profiles"))
+    check("settings categories switch by touch", item("settings-page").property("category") == "profiles")
 
     grab_dir = os.environ.get("SYNC_GRAB")
     if grab_dir:

@@ -55,7 +55,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Root and actions outside the allowlist stay on the root socket.
     assert "session user" in refused({"action": "set_rgb"}, uid=0)
-    for action in ("set_ssh_enabled", "write_config", "set_bottom_screen_enabled", "restart_game_mode"):
+    for action in ("set_ssh_enabled", "write_config", "set_companion_locked", "inputplumber_intercept",
+                   "reload_input_ranges"):
         assert refused({"action": action}) == "unknown action", action
 
     # Lighting goes through the same validated handler as Armada Control.
@@ -154,5 +155,117 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [c for c in calls if c[0] == "call"][-1][4] == "LoadProfilePath"
     assert "invalid" in refused({"action": "set_buttons", "mapping": {"bottomRight": "rm -rf"}})
     assert "invalid" in refused({"action": "set_buttons", "mapping": {"middle": "Guide"}})
+
+    # Game settings: whitelisted keys with checked values, written like Armada Control's.
+    tweaks_factory = tmp / "share/game-tweaks.json"
+    tweaks_factory.parent.mkdir()
+    tweaks_factory.write_text(json.dumps({"global": {"fexProfile": "default", "nice": 0}}))
+    control.armada_game_tweaks.DEFAULTS_CONFIG = tweaks_factory
+    control.armada_game_tweaks.OVERRIDES_CONFIG = tmp / "etc/game-tweaks.json"
+    control.CONFIG_PATHS["tweaks"] = control.armada_game_tweaks.OVERRIDES_CONFIG
+    fex = tmp / "share/fex-profiles.json"
+    fex.write_text(json.dumps({"profiles": {"default": {"config": {}}, "fast": {"config": {}}}}))
+    control.FEX_PROFILES_PATH = fex
+    refreshed = []
+    control.PERF = type("Perf", (), {"refresh": lambda self, keep_override=False: refreshed.append(keep_override)})()
+    control.armada_perf.online_cpus = lambda: list(range(8))
+    control.armada_perf.device_env = lambda: {"ARMADA_BIG_CORES": "3-7"}
+
+    def tweak(*changes):
+        return control.handle_session({"action": "patch_tweaks", "changes": list(changes)}, Conn(1000))
+
+    tweak({"path": ["global", "fexProfile"], "value": "fast"},
+          {"path": ["games", "252950", "name"], "value": "Rocket League"},
+          {"path": ["games", "252950", "fexConfig"], "value": {"TSOEnabled": "0", "Multiblock": "1"}},
+          {"path": ["games", "252950", "cores"], "value": "big"},
+          {"path": ["games", "252950", "nice"], "value": -5},
+          {"path": ["games", "252950", "thunks"], "value": {"Vulkan": True, "GL": False}},
+          {"path": ["games", "252950", "env"], "value": {"DXVK_HUD": "fps", "MANGOHUD": None}})
+    stored = json.loads(control.CONFIG_PATHS["tweaks"].read_text())
+    assert stored["global"] == {"fexProfile": "fast"}, stored
+    assert stored["games"]["252950"]["cores"] == "big" and stored["games"]["252950"]["nice"] == -5
+    assert refreshed == [True]
+    # Back to the factory value: removed from /etc, not stored.
+    tweak({"path": ["global", "fexProfile"], "value": "default"}, {"path": ["games", "252950", "nice"], "remove": True})
+    stored = json.loads(control.CONFIG_PATHS["tweaks"].read_text())
+    assert stored["global"] == {} and "nice" not in stored["games"]["252950"], stored
+    tweak({"path": ["games", "252950"], "remove": True})
+    assert json.loads(control.CONFIG_PATHS["tweaks"].read_text())["games"] == {}
+    before = control.CONFIG_PATHS["tweaks"].read_text()
+    for bad in ({"path": ["global", "fexProfile"], "value": "turbo"},
+                {"path": ["global", "steamCompatTool"], "value": "proton"},
+                {"path": ["global", "enabled"], "value": False},
+                {"path": ["games", "1", "gamescopeVulkanRealtime"], "value": True},
+                {"path": ["games", "x", "nice"], "value": 1},
+                {"path": ["games", "1", "nice"], "value": -21},
+                {"path": ["games", "1", "nice"], "value": True},
+                {"path": ["games", "1", "cores"], "value": "99"},
+                {"path": ["games", "1", "scheduler"], "value": "bfs"},
+                {"path": ["games", "1", "fexConfig"], "value": {"TSOEnabled": "yes"}},
+                {"path": ["games", "1", "env"], "value": {"BAD NAME": "1"}},
+                {"path": ["games", "1", "turnipDriver"], "value": "../../lib"},
+                {"path": ["global"], "value": {}}):
+        refused({"action": "patch_tweaks", "changes": [{"path": ["games", "1", "nice"], "value": 3}, bad]})
+    assert control.CONFIG_PATHS["tweaks"].read_text() == before, "a refused patch wrote part of itself"
+    refused({"action": "patch_tweaks", "changes": []})
+
+    # Profile limits: only steps the hardware has, then powerd reloads the file.
+    cpufreq = tmp / "cpufreq"
+    for policy, steps in (("0", "300000 1000000 2000000"), ("3", "500000 2000000 2800000")):
+        (cpufreq / f"policy{policy}").mkdir(parents=True)
+        (cpufreq / f"policy{policy}/scaling_available_frequencies").write_text(steps + "\n")
+    (cpufreq / "policy0/scaling_available_governors").write_text("userspace schedutil performance\n")
+    devfreq = tmp / "devfreq/3d00000.gpu"
+    devfreq.mkdir(parents=True)
+    (devfreq / "available_frequencies").write_text("680000000 220000000 401000000\n")
+    control.CPUFREQ_ROOT = cpufreq
+    control.DEVFREQ_ROOT = tmp / "devfreq"
+    control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550"}
+    reloads = len(commands)
+    control.handle_session({"action": "set_profile_limits", "profile": "balanced", "governor": "performance",
+                            "cpuMaxKhz": {"0": 1000000, "3": 2000000}, "gpuMaxMhz": 401, "gpuMinMhz": 220}, Conn(1000))
+    saved = configparser.ConfigParser(interpolation=None)
+    saved.read(local)
+    section = saved["profile.balanced"]
+    assert section["cpu_governor"] == "performance" and section["cpu_underclock"] == "custom"
+    assert section["cpu_max_policy0"] == "1000000" and section["cpu_max_policy3"] == "2000000"
+    assert section["gpu_max_mhz"] == "401" and "gpu_max" not in section and "cpu_max" not in section
+    assert len(commands) == reloads + 1
+    control.handle_session({"action": "set_profile_limits", "profile": "balanced", "underclock": "small"}, Conn(1000))
+    saved = configparser.ConfigParser(interpolation=None)
+    saved.read(local)
+    assert saved["profile.balanced"]["cpu_underclock"] == "small"
+    assert not [k for k in saved["profile.balanced"] if k.startswith("cpu_max_policy")]
+    for bad in ({"governor": "userspace"}, {"cpuMaxKhz": {"0": 1234}}, {"cpuMaxKhz": {"9": 300000}},
+                {"gpuMaxMhz": 500}, {"underclock": "huge"}, {"gpuMinMhz": 680, "gpuMaxMhz": 220}):
+        refused(dict({"action": "set_profile_limits", "profile": "balanced"}, **bad))
+    refused({"action": "set_profile_limits", "profile": "turbo", "governor": "performance"})
+    # A file powerd refuses is put back.
+    good = local.read_text()
+
+    def failing_reload(command, timeout=20):
+        raise RuntimeError("powerd refused")
+    control.run = failing_reload
+    try:
+        control.handle_session({"action": "set_profile_limits", "profile": "eco", "gpuMaxMhz": 680}, Conn(1000))
+        raise AssertionError("reload failure ignored")
+    except RuntimeError:
+        pass
+    assert local.read_text() == good
+    control.run = lambda command, timeout=20: commands.append(command)
+
+    control.handle_session({"action": "set_charging_fan_pwm", "pwm": 64}, Conn(1000))
+    saved = configparser.ConfigParser(interpolation=None)
+    saved.read(local)
+    assert saved["fan"]["charging_pwm"] == "64"
+    refused({"action": "set_charging_fan_pwm", "pwm": 999})
+    refused({"action": "set_charging_fan_pwm", "pwm": True})
+
+    # System toggles reuse the root handlers, with strict types.
+    for action in ("set_mtp_enabled", "set_swipe_gestures_enabled", "set_gyro_enabled", "set_bottom_screen_enabled"):
+        assert "true or false" in refused({"action": action, "enabled": "yes"}), action
+    assert "unknown" not in refused({"action": "set_gyro_orientation", "orientation": "sideways"})
+    assert "unknown" not in refused({"action": "set_controller_type", "value": "n64"})
+    assert "unknown" not in refused({"action": "set_desktop_mode", "value": "kde"})
 
 print("armada-control session test passed")

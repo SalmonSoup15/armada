@@ -11,6 +11,7 @@ import queue
 import shlex
 import socket
 import subprocess
+import sys
 import threading
 import time
 
@@ -20,6 +21,8 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 from PySide6.QtCore import QAbstractEventDispatcher, QFileSystemWatcher, QObject, QTimer, Signal, Slot  # noqa: E402
+
+from . import options  # noqa: E402
 
 POWER_NAME = "org.armada.Power"
 POWER_PATH = "/org/armada/Power"
@@ -456,6 +459,18 @@ class Bridge(QObject):
             return boot + ticks / os.sysconf("SC_CLK_TCK")
         except (OSError, ValueError, IndexError, StopIteration):
             return 0.0
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def armadaOptions(self, env):
+        return options.options(self.path, dict(env), self.glob, self.home())
+
+    @Slot(result="QVariantMap")
+    def gameTweaks(self):
+        try:
+            return options.game_tweaks(self.path)
+        except Exception as e:
+            print(f"armada-dashboard: game settings unreadable: {e}", file=sys.stderr)
+            return {"global": {}, "factory": {}, "games": {}}
 
     @Slot(str, result="QVariantMap")
     def readJson(self, p):

@@ -144,6 +144,81 @@ QtObject {
         buttonMapping = next;
     }
     function setPref(key, value) { backend[key] = value }
+
+    signal settingFailed(string what, string reason)
+    readonly property bool settingsWritable: true
+    property string gameAppid: "252950"
+    readonly property var options: ({
+        fexProfiles: [{ id: "default", label: "Default" }, { id: "fast", label: "Fast" }, { id: "compatible", label: "Compatible" }],
+        fexSwitches: [{ id: "TSOEnabled", label: "TSO" }, { id: "X87ReducedPrecision", label: "Reduced x87 precision" },
+                      { id: "Multiblock", label: "Multiblock" }, { id: "VectorTSOEnabled", label: "Vector TSO" },
+                      { id: "MemcpySetTSOEnabled", label: "memcpy/memset TSO" }, { id: "HalfBarrierTSOEnabled", label: "Half-barrier TSO" }],
+        corePresets: ["all", "big", "prime", "little"],
+        schedulers: [{ id: "eevdf", label: "EEVDF" }, { id: "cosmos", label: "COSMOS" }, { id: "lavd", label: "LAVD" }],
+        hdrSupported: true,
+        turnipDrivers: [{ id: "stable", label: "Stable" }, { id: "user:banners-2612", label: "Banners 2612" }],
+        controllerTypes: [{ id: "deck-uhid", label: "Steam Deck" }, { id: "xbox-series", label: "Xbox Series" },
+                          { id: "xb360", label: "Xbox 360" }, { id: "ds5", label: "DualSense" }],
+        sleepModes: ["fake", "s2idle"],
+        power: {
+            cpuPolicies: [{ id: "0", label: "Little (CPU 0-2)", khz: [307200, 979200, 1555200, 2016000] },
+                          { id: "3", label: "Big (CPU 3-6)", khz: [499200, 1209600, 2054400, 2803200] },
+                          { id: "7", label: "Prime (CPU 7)", khz: [595200, 1497600, 2496000, 3187200] }],
+            gpuMhz: [220, 285, 350, 401, 492, 545, 599, 615, 680],
+            governors: ["schedutil", "performance", "powersave"],
+            underclocks: { small: {}, medium: {}, large: {} },
+            maxPwm: 255
+        }
+    })
+    property var tweaks: ({
+        global: { fexProfile: "default", thunks: { Vulkan: true, GL: true, drm: true }, nice: 0 },
+        factory: { fexProfile: "default" },
+        games: { "252950": { name: "Rocket League", fexProfile: "fast", cores: "big" } }
+    })
+    property var system: ({ ssh: false, mtp: false, swipe: true, gyroSupported: true, gyro: true,
+                            gyroOrientation: "default", controllerType: "deck-uhid", desktopMode: "desktop",
+                            sleepMode: "s2idle", ablVersion: "mock", bottomScreen: true })
+    property var powerLimits: ({
+        eco: { governor: "powersave", underclock: "large", cpuMaxKhz: { "0": 1555200, "3": 1209600, "7": 1497600 }, gpuMaxMhz: 401, gpuMinMhz: 220 },
+        balanced: { governor: "schedutil", underclock: "medium", cpuMaxKhz: { "0": 2016000, "3": 2054400, "7": 2496000 }, gpuMaxMhz: 599, gpuMinMhz: 220 },
+        performance: { governor: "schedutil", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 680, gpuMinMhz: 285 }
+    })
+    property int chargingFanPercent: 20
+
+    function patchTweaks(scope, pairs) {
+        const next = JSON.parse(JSON.stringify(tweaks));
+        const target = scope === "global" ? next.global : (next.games[scope] = next.games[scope] || {});
+        if (scope !== "global" && !target.name && scope === gameAppid) target.name = gameName;
+        for (const [key, value] of pairs) {
+            if (value === undefined) delete target[key];
+            else target[key] = value;
+        }
+        tweaks = next;
+    }
+    function setTweak(scope, key, value) { patchTweaks(scope, [[key, value]]) }
+    function clearTweak(scope, key) { patchTweaks(scope, [[key, undefined]]) }
+    function forgetGame(appid) {
+        const next = JSON.parse(JSON.stringify(tweaks));
+        delete next.games[appid];
+        tweaks = next;
+    }
+    function setSystem(key, value) {
+        const next = JSON.parse(JSON.stringify(system));
+        next[key] = value;
+        system = next;
+    }
+    function restartGameMode() { console.log("mock: restart Game Mode") }
+    function setProfileLimits(id, patch) {
+        const next = JSON.parse(JSON.stringify(powerLimits));
+        const p = next[id];
+        if (patch.governor !== undefined) p.governor = patch.governor;
+        if (patch.underclock !== undefined) p.underclock = patch.underclock;
+        if (patch.cpuMaxKhz !== undefined) { p.underclock = "custom"; for (const k in patch.cpuMaxKhz) p.cpuMaxKhz[k] = patch.cpuMaxKhz[k]; }
+        if (patch.gpuMaxMhz !== undefined) p.gpuMaxMhz = patch.gpuMaxMhz;
+        if (patch.gpuMinMhz !== undefined) p.gpuMinMhz = patch.gpuMinMhz;
+        powerLimits = next;
+    }
+    function setChargingFan(percent) { chargingFanPercent = percent }
     function setLed(config) {
         if (config.enabled !== undefined) ledEnabled = config.enabled;
         if (config.color !== undefined) ledColor = config.color;

@@ -2,7 +2,8 @@
 """Run the dashboard off the device, by default against the mock backend.
 
   run.py                      open the window
-  run.py --page 2             start on a tab (0 quick, 1 power, 2 lighting, 3 monitor)
+  run.py --page 2             start on a tab (0 quick, 1 power, 2 lighting, 3 monitor, 4 settings)
+  run.py --settings system    start on a Settings category (game, profiles, controller, system, screens, about)
   run.py --grab out.png       save a screenshot after the entrance animations settle
   run.py --frames dir --to 1  save frames while switching from --page to --to
   run.py --device             use the device backend (needs D-Bus and sysfs)
@@ -21,6 +22,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "system_fil
 from armada_dashboard.__main__ import load  # noqa: E402
 
 
+def find_item(item, name):
+    if item.objectName() == name:
+        return item
+    for child in item.childItems():
+        found = find_item(child, name)
+        if found is not None:
+            return found
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--page", type=int, default=0)
@@ -29,16 +40,23 @@ def main():
     parser.add_argument("--to", type=int, default=1)
     parser.add_argument("--settle", type=int, default=2500, help="ms before capturing")
     parser.add_argument("--device", action="store_true")
+    parser.add_argument("--settings")
     args = parser.parse_args()
 
     app = QGuiApplication(sys.argv)
     engine = QQmlApplicationEngine()
     try:
-        root, _backend = load(engine, mock=not args.device, page=args.page)
+        root, _backend = load(engine, mock=not args.device, page=4 if args.settings else args.page)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         return 1
     win = shiboken6.wrapInstance(shiboken6.getCppPointer(root)[0], QQuickWindow)
+    if args.settings:
+        page = find_item(win.contentItem(), "settings-page")
+        if page is None:
+            print("no settings page", file=sys.stderr)
+            return 1
+        page.setProperty("category", args.settings)
 
     if args.grab:
         def grab():

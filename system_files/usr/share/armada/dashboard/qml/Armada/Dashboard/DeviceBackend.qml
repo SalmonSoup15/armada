@@ -11,6 +11,7 @@ QtObject {
     property string socName: ""
     readonly property int sampleInterval: 1000
     signal sampled()
+    signal settingFailed(string what, string reason)
 
     // Root-owned settings go through armada-control's session socket; without
     // it those controls show live state and point to Armada Control.
@@ -74,6 +75,7 @@ QtObject {
     readonly property real fps: -1
 
     property string gameName: ""
+    property string gameAppid: ""
     property int gameSeconds: 0
     property real gameStart: 0
 
@@ -180,6 +182,7 @@ QtObject {
         }
         if (Object.keys(curves).length)
             fanCurves = curves;
+        loadPowerLimits(ini);
         profileInfo = info;
         fanCurve = info[profile] ? info[profile].fanCurve : fanCurve;
     }
@@ -311,6 +314,118 @@ QtObject {
         bridge.writeJson(prefsFile, { dimSeconds: dimSeconds, startPage: startPage, clock24: clock24, fahrenheit: fahrenheit });
     }
 
+    // Everything else Armada Control sets. Choices come from the same files and
+    // helpers; reads from the same files or daemon getters; writes go to the
+    // daemon's session socket, which validates them like Armada Control's own.
+
+    property var options: ({ fexProfiles: [], fexSwitches: [], corePresets: ["all"], schedulers: [],
+                             hdrSupported: false, turnipDrivers: [], controllerTypes: [], sleepModes: [],
+                             power: { cpuPolicies: [], gpuMhz: [], governors: [], underclocks: {}, maxPwm: 255 } })
+    property var tweaks: ({ global: {}, factory: {}, games: {} })
+    property var system: ({})
+    property var powerLimits: ({})
+    property int chargingFanPercent: 0
+    readonly property bool settingsWritable: sessionAvailable
+    readonly property string tweaksFile: "/etc/armada/game-tweaks.json"
+    readonly property var systemFiles: ["/etc/armada/gyro.conf", "/etc/armada/swipe-gestures.conf",
+                                        "/etc/armada/controller.conf", "/etc/armada/sleep.conf"]
+
+    function loadTweaks() { tweaks = bridge.gameTweaks() }
+
+    // scope is "global" or a Steam appid. Cores, priority and scheduler of the
+    // running game change at once; the rest applies at the next launch.
+    function setTweak(scope, key, value) { patchTweaks(scope, [[key, value]]) }
+    function clearTweak(scope, key) { patchTweaks(scope, [[key, undefined]]) }
+    function patchTweaks(scope, pairs) {
+        const changes = [];
+        const base = scope === "global" ? ["global"] : ["games", String(scope)];
+        if (scope !== "global" && !(tweaks.games[scope] || {}).name && scope === gameAppid && gameName)
+            changes.push({ path: base.concat(["name"]), value: gameName });
+        for (const [key, value] of pairs)
+            changes.push(value === undefined ? { path: base.concat([key]), remove: true }
+                                             : { path: base.concat([key]), value: value });
+        const live = pairs.some(([key]) => ["cores", "nice", "scheduler", "gamescopeCores", "gamescopeNice"].indexOf(key) >= 0);
+        session("patch_tweaks", { changes: changes }, live && (scope === "global" || scope === gameAppid) ? "tweaks-live" : "tweaks");
+    }
+    function forgetGame(appid) {
+        session("patch_tweaks", { changes: [{ path: ["games", String(appid)], remove: true }] }, "tweaks");
+    }
+
+    function loadSystem() {
+        for (const action of ["get_ssh_enabled", "get_mtp_enabled", "get_swipe_gestures_enabled", "get_gyro",
+                              "get_controller_type", "get_desktop_mode", "get_abl_version", "get_bottom_screen_enabled"])
+            session(action, {}, "sys:" + action);
+        const conf = bridge.readText("/etc/armada/sleep.conf").match(/^suspend_mode=(\S+)/m);
+        updateSystem({ sleepMode: conf ? conf[1] : (env.ARMADA_SUSPEND_MODE || "s2idle") });
+    }
+    function updateSystem(values) {
+        const next = {};
+        for (const key in system) next[key] = system[key];
+        for (const key in values) next[key] = values[key];
+        system = next;
+    }
+    readonly property var systemSetters: ({
+        mtp: ["set_mtp_enabled", "enabled"], swipe: ["set_swipe_gestures_enabled", "enabled"],
+        gyro: ["set_gyro_enabled", "enabled"], gyroOrientation: ["set_gyro_orientation", "orientation"],
+        controllerType: ["set_controller_type", "value"], desktopMode: ["set_desktop_mode", "value"],
+        sleepMode: ["set_sleep_mode", "value"], bottomScreen: ["set_bottom_screen_enabled", "enabled"]
+    })
+    function setSystem(key, value) {
+        const setter = systemSetters[key];
+        if (!setter)
+            return;
+        const payload = {};
+        payload[setter[1]] = value;
+        const values = {};
+        values[key] = value;
+        updateSystem(values);
+        session(setter[0], payload, "sys-set:" + key);
+    }
+    function restartGameMode() { session("restart_game_mode", {}, "restart") }
+
+    function loadPowerLimits(ini) {
+        const limits = {};
+        const gpu = options.power.gpuMhz;
+        const top = gpu.length ? gpu[gpu.length - 1] : 0;
+        const atMost = (steps, value) => steps.filter(v => v <= value).pop() || steps[0] || 0;
+        for (const id of ["eco", "balanced", "performance"]) {
+            const p = ini["profile." + id] || {};
+            const caps = {};
+            const preset = (options.power.underclocks || {})[(p.cpu_underclock || "").toLowerCase()] || {};
+            for (const policy of options.power.cpuPolicies) {
+                const key = "cpu_max_policy" + policy.id;
+                const own = parseInt(p[key]);
+                caps[policy.id] = !isNaN(own) ? own : preset[key] ? atMost(policy.khz, preset[key])
+                    : atMost(policy.khz, policy.khz[policy.khz.length - 1] * parseFloat(p.cpu_max || "1"));
+            }
+            const maxMhz = parseInt(p.gpu_max_mhz);
+            const minMhz = parseInt(p.gpu_min_mhz);
+            limits[id] = {
+                governor: p.cpu_governor || "",
+                underclock: (p.cpu_underclock || "none").toLowerCase(),
+                cpuMaxKhz: caps,
+                gpuMaxMhz: !isNaN(maxMhz) ? maxMhz : atMost(gpu, top * parseFloat(p.gpu_max || "1")),
+                gpuMinMhz: !isNaN(minMhz) ? minMhz : atMost(gpu, top * parseFloat(p.gpu_min || "0"))
+            };
+        }
+        powerLimits = limits;
+        const maxPwm = options.power.maxPwm || 255;
+        chargingFanPercent = Math.round(parseInt((ini.fan || {}).charging_pwm || "0") / maxPwm * 100);
+    }
+    function setProfileLimits(id, patch) {
+        const payload = { profile: id };
+        for (const key in patch)
+            payload[key] = patch[key];
+        session("set_profile_limits", payload, "power-limits");
+    }
+    property Throttle chargingFanWrites: Throttle {
+        onFire: value => backend.session("set_charging_fan_pwm", { pwm: value }, "charging-fan")
+    }
+    function setChargingFan(percent) {
+        chargingFanPercent = percent;
+        chargingFanWrites.push(Math.round(percent / 100 * (options.power.maxPwm || 255)));
+    }
+
     // Current game: the session daemon records each launch
 
     function loadGame() {
@@ -319,6 +434,7 @@ QtObject {
         const start = pid ? bridge.processStart(pid) : 0;
         if (!start) {
             gameName = "";
+            gameAppid = "";
             gameStart = 0;
             return;
         }
@@ -326,6 +442,7 @@ QtObject {
             return;
         gameStart = start;
         const appid = override.appid;
+        gameAppid = appid ? String(appid) : "";
         let name = "";
         if (appid) {
             const manifests = bridge.glob(bridge.home() + "/.local/share/Steam/steamapps/appmanifest_" + appid + ".acf")
@@ -446,11 +563,36 @@ QtObject {
             else if (path === backend.steamState) backend.loadSteamState();
             else if (path === backend.bottomShellFile) backend.loadBottomShell();
             else if (path === backend.buttonsFile) backend.loadButtons();
+            else if (path === backend.tweaksFile) backend.loadTweaks();
+            else if (backend.systemFiles.indexOf(path) >= 0) backend.loadSystem();
         }
         function onSessionDone(tag, ok, result) {
             if (!ok) {
                 console.warn("armada-dashboard: " + tag + " failed: " + result);
                 if (tag === "buttons-set") backend.loadButtons();
+                else if (tag.startsWith("sys-set:")) backend.loadSystem();
+                else if (tag.startsWith("tweaks")) backend.loadTweaks();
+                else if (tag === "power-limits" || tag === "charging-fan") backend.loadPowerConfig();
+                backend.settingFailed(tag, String(result));
+                return;
+            }
+            if (tag === "tweaks-live")
+                backend.session("reapply_perf", {}, "reapply");
+            if (tag.startsWith("sys:")) {
+                const r = result || {};
+                const values = {};
+                if (tag === "sys:get_ssh_enabled") values.ssh = r.enabled === true;
+                else if (tag === "sys:get_mtp_enabled") values.mtp = r.enabled === true;
+                else if (tag === "sys:get_swipe_gestures_enabled") values.swipe = r.enabled === true;
+                else if (tag === "sys:get_gyro") {
+                    values.gyroSupported = r.supported === true;
+                    values.gyro = r.enabled === true;
+                    values.gyroOrientation = r.orientation || "default";
+                } else if (tag === "sys:get_controller_type") values.controllerType = r.value || "";
+                else if (tag === "sys:get_desktop_mode") values.desktopMode = r.value || "";
+                else if (tag === "sys:get_abl_version") values.ablVersion = r.version || "";
+                else if (tag === "sys:get_bottom_screen_enabled") values.bottomScreen = r.enabled === true;
+                backend.updateSystem(values);
                 return;
             }
             if (tag === "buttons" && result && result.corners) {
@@ -493,6 +635,10 @@ QtObject {
         if (sessionAvailable)
             loadButtons();
 
+        options = bridge.armadaOptions(parsed);
+        loadTweaks();
+        if (sessionAvailable)
+            loadSystem();
         loadPowerConfig();
         applyPower(bridge.powerProperties());
         loadRgb();
@@ -503,7 +649,7 @@ QtObject {
         loadAudio();
 
         for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, perfState, steamState,
-                         bottomShellFile, buttonsFile])
+                         bottomShellFile, buttonsFile, tweaksFile].concat(systemFiles))
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);
         bridge.dbusWatch("system", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1");
