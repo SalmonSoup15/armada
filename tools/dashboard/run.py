@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Run the dashboard off the device, by default against the mock backend.
+
+  run.py                      open the window
+  run.py --page 2             start on a tab (0 quick, 1 power, 2 lighting, 3 monitor)
+  run.py --grab out.png       save a screenshot after the entrance animations settle
+  run.py --frames dir --to 1  save frames while switching from --page to --to
+  run.py --device             use the device backend (needs D-Bus and sysfs)
+"""
+import argparse
+import pathlib
+import sys
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
+import shiboken6
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "system_files/usr/lib/armada"))
+from armada_dashboard.__main__ import load  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--page", type=int, default=0)
+    parser.add_argument("--grab")
+    parser.add_argument("--frames")
+    parser.add_argument("--to", type=int, default=1)
+    parser.add_argument("--settle", type=int, default=2500, help="ms before capturing")
+    parser.add_argument("--device", action="store_true")
+    args = parser.parse_args()
+
+    app = QGuiApplication(sys.argv)
+    engine = QQmlApplicationEngine()
+    try:
+        root, _backend = load(engine, mock=not args.device, page=args.page)
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1
+    win = shiboken6.wrapInstance(shiboken6.getCppPointer(root)[0], QQuickWindow)
+
+    if args.grab:
+        def grab():
+            win.grabWindow().save(args.grab)
+            app.quit()
+        QTimer.singleShot(args.settle, grab)
+
+    if args.frames:
+        out = pathlib.Path(args.frames)
+        out.mkdir(parents=True, exist_ok=True)
+        frame = {"n": 0}
+
+        def shoot():
+            win.grabWindow().save(str(out / f"frame-{frame['n']:02d}.png"))
+            frame["n"] += 1
+            if frame["n"] == 1:
+                win.setProperty("currentIndex", args.to)
+            if frame["n"] >= 14:
+                timer.stop()
+                app.quit()
+
+        timer = QTimer()
+        timer.setInterval(70)
+        timer.timeout.connect(shoot)
+        QTimer.singleShot(args.settle, timer.start)
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

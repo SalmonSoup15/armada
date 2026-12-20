@@ -7,6 +7,7 @@ from .system import (
     abl_version,
     bottom_screen_status,
     bottom_screen_enabled,
+    bottom_shell,
     device_env,
     freq_limits,
     gyro_state,
@@ -100,6 +101,7 @@ def build_experimental_config(env=None):
             env.get("ARMADA_SECONDARY_CONNECTOR") and env.get("ARMADA_SECONDARY_TOUCHSCREEN")
         ),
         "bottomScreenEnabled": bottom_screen_enabled(),
+        "bottomShell": bottom_shell(),
         "bottomScreenBrightnessSupported": secondary["supported"],
         "bottomScreenActive": secondary["active"],
         "bottomScreenBrightness": secondary["brightness"],

@@ -30,7 +30,7 @@ PROFILES_KEYS = {"power", "powerDefaults", "freqLimits"}
 CONTROLLER_KEYS = {"controllerType", "controllerTypes", "calibratedAt", "hasCalibration", "gyro"}
 DEVICE_KEYS = {"panelCalibrationSupported", "chargingFanPwm", "chargingFanSupported"}
 EXPERIMENTAL_KEYS = {
-    "bottomScreenSupported", "bottomScreenEnabled", "bottomScreenBrightnessSupported",
+    "bottomScreenSupported", "bottomScreenEnabled", "bottomShell", "bottomScreenBrightnessSupported",
     "bottomScreenActive", "bottomScreenBrightness",
     "swipeGesturesEnabled", "mtpEnabled", "desktopMode", "desktopModes", "sleepMode", "sleepModes",
 }
@@ -73,7 +73,7 @@ class ConfigLoadingTest(unittest.TestCase):
             "parse_power": self.power, "charging_fan_supported": True, "panel_calibration": {"supported": True},
             "factory_power_defaults": self.factory,
             "bottom_screen_status": {"supported": True, "brightness": 25, "active": False},
-            "bottom_screen_enabled": True, "ssh_enabled": False, "mtp_enabled": False,
+            "bottom_screen_enabled": True, "bottom_shell": "dashboard", "ssh_enabled": False, "mtp_enabled": False,
             "swipe_gestures_enabled": True, "desktop_mode": "desktop",
             "desktop_modes": [{"data": "desktop", "label": "Plasma Desktop"}],
             "sleep_modes": [{"data": "fake", "label": "Fake"}],
@@ -94,7 +94,7 @@ class ConfigLoadingTest(unittest.TestCase):
         for name in (
             "parse_power", "factory_power_defaults", "freq_limits", "os_version", "abl_version", "charging_fan_supported", "panel_calibration",
             "controller_type", "calibration_metadata", "inputplumber_targets", "gyro_state", "bottom_screen_status",
-            "bottom_screen_enabled", "ssh_enabled", "mtp_enabled", "swipe_gestures_enabled",
+            "bottom_screen_enabled", "bottom_shell", "ssh_enabled", "mtp_enabled", "swipe_gestures_enabled",
             "desktop_mode", "desktop_modes", "sleep_modes",
         ):
             self.probes[name].assert_not_called()
@@ -105,7 +105,7 @@ class ConfigLoadingTest(unittest.TestCase):
             (config.build_controller_config, CONTROLLER_KEYS, {"device_env", "controller_type", "calibration_metadata", "inputplumber_targets", "gyro_state"}),
             (config.build_device_config, DEVICE_KEYS, {"parse_power", "charging_fan_supported", "panel_calibration"}),
             (config.build_experimental_config, EXPERIMENTAL_KEYS, {
-                "device_env", "bottom_screen_status", "bottom_screen_enabled",
+                "device_env", "bottom_screen_status", "bottom_screen_enabled", "bottom_shell",
                 "swipe_gestures_enabled", "mtp_enabled", "desktop_mode", "desktop_modes", "sleep_modes",
             }),
             (config.build_about_config, ABOUT_KEYS, {"os_version", "abl_version", "ssh_enabled"}),

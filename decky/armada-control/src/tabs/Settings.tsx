@@ -8,6 +8,7 @@ import {
   getConfig,
   setBottomScreenBrightness as applyBottomScreenBrightness,
   setBottomScreenEnabled as applyBottomScreenEnabled,
+  setBottomShell as applyBottomShell,
   setDesktopMode as applyDesktopMode,
   setMtpEnabled as applyMtpEnabled,
   setSshEnabled as applySshEnabled,
@@ -24,6 +25,7 @@ import type { AboutConfig, Config } from "../types";
 
 const saveMtpEnabled = createConfigMutation("mtpEnabled", applyMtpEnabled, { read: getConfig });
 const saveBottomScreenEnabled = createConfigMutation("bottomScreenEnabled", applyBottomScreenEnabled, { read: getConfig });
+const saveBottomShell = createConfigMutation("bottomShell", applyBottomShell, { read: getConfig });
 const saveDesktopMode = createConfigMutation("desktopMode", applyDesktopMode, { read: getConfig });
 const saveSshEnabled = createConfigMutation("sshEnabled", applySshEnabled, { read: getConfig });
 const saveSwipeGesturesEnabled = createConfigMutation("swipeGesturesEnabled", applySwipeGesturesEnabled, { read: getConfig, optimistic: false });
@@ -93,6 +95,9 @@ export function Settings({ config, setConfig, state, ssh }: {
   const setBottomScreenEnabled = (enabled: boolean) => saveBottomScreenEnabled(config, setConfig, enabled, (error) => {
     toaster.toast({ title: t("settings.bottomScreenError"), body: String(error) });
   });
+  const setBottomShell = (shell: string) => saveBottomShell(config, setConfig, shell, (error) => {
+    toaster.toast({ title: t("settings.bottomShellError"), body: String(error) });
+  });
   const setDesktopMode = (value: string) => saveDesktopMode(config, setConfig, value, (error) => {
     toaster.toast({ title: t("settings.desktopModeError"), body: String(error) });
   });
@@ -136,11 +141,21 @@ export function Settings({ config, setConfig, state, ssh }: {
         <PanelSection title={t("settings.dualScreenTitle")}>
           <SectionDescription>{t("settings.dualScreenDescription")}</SectionDescription>
           <ToggleRow
-            bottomSeparator={config.bottomScreenBrightnessSupported && config.bottomScreenActive ? "standard" : "none"}
+            bottomSeparator="standard"
             label={t("settings.bottomScreen")}
             description={t("settings.bottomScreenDescription")}
             value={!!config.bottomScreenEnabled}
             onChange={setBottomScreenEnabled}
+          />
+          <SelectEdit
+            label={t("settings.bottomShell")}
+            bottomSeparator={config.bottomScreenBrightnessSupported && config.bottomScreenActive ? "standard" : "none"}
+            value={config.bottomShell || "dashboard"}
+            options={[
+              { data: "dashboard", label: t("settings.bottomShellDashboard") },
+              { data: "plasma", label: t("settings.bottomShellPlasma") },
+            ]}
+            onChange={setBottomShell}
           />
           {config.bottomScreenBrightnessSupported && config.bottomScreenActive ? (
             <SliderEdit

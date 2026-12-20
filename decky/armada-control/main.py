@@ -39,6 +39,7 @@ from armada_control.system import (
     restart_game_mode,
     set_bottom_screen_brightness,
     set_bottom_screen_enabled,
+    set_bottom_shell,
     set_companion_locked,
     get_sleep_logs_enabled,
     get_sleep_logs_status,
@@ -51,6 +52,7 @@ from armada_control.system import (
     set_ssh_enabled,
     set_swipe_gestures_enabled,
 )
+from armada_control.steam_bridge import exchange as exchange_steam_state
 from armada_control.tweaks import load_compat_applied, patch_tweaks, save_compat_applied, save_tweaks
 from armada_control.fan_curves import get_state as get_fans_state, save_all as save_fan_curves, save_charging_pwm
 from armada_control.fan_sensors import get_current_temp
@@ -153,6 +155,12 @@ class Plugin:
 
     async def set_bottom_screen_brightness(self, brightness):
         return await asyncio.to_thread(set_bottom_screen_brightness, brightness)
+
+    async def set_bottom_shell(self, shell):
+        return await asyncio.to_thread(set_bottom_shell, shell)
+
+    async def steam_bridge(self, brightness):
+        return await asyncio.to_thread(exchange_steam_state, brightness)
 
     async def set_companion_locked(self, locked):
         return await asyncio.to_thread(set_companion_locked, locked)

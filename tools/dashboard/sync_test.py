@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Check that the device backend follows changes made elsewhere and that its
+own changes land where Steam and Armada Control read them.
+
+Settings that need root go through the real armada-control session handler,
+and Steam's side through Armada Control's real bridge module; only hardware
+access is stubbed.
+
+Run inside a private session bus:
+  dbus-run-session -- python3 tools/dashboard/sync_test.py
+The system Python must have PyGObject for the fake powerd.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import re
+import socket
+import threading
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+ROOT = pathlib.Path(tempfile.mkdtemp(prefix="armada-dash-"))
+os.environ["ARMADA_DASH_BUS"] = "session"
+os.environ["ARMADA_DASH_ROOT"] = str(ROOT)
+os.environ["ARMADA_SESSION_SOCKET"] = str(ROOT / "run/armada/session.sock")
+sys.path.insert(0, str(REPO / "system_files/usr/lib/armada"))
+
+from PySide6.QtCore import QPoint, QPointF  # noqa: E402
+from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtQuick import QQuickWindow  # noqa: E402
+from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+import shiboken6  # noqa: E402
+
+from armada_dashboard.__main__ import load  # noqa: E402
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""), flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def put(path, text):
+    real = ROOT / path.lstrip("/")
+    real.parent.mkdir(parents=True, exist_ok=True)
+    tmp = real.with_name("." + real.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, real)
+
+
+def gdbus(*args):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.armada.Power",
+                           "--object-path", "/org/armada/Power", *args],
+                          capture_output=True, text=True, timeout=5).stdout.strip()
+
+
+STEAM_PROFILE = "com.steampowered.SteamOSManager1.PerformanceProfile1"
+
+
+def external_set(prop, sig, value, iface="org.armada.Power1"):
+    gdbus("--method", "org.freedesktop.DBus.Properties.Set", iface, prop, f"<{value!r}>"
+          if sig == "s" else f"<uint32 {value}>")
+
+
+def wait_for(backend, prop, want, timeout=3000):
+    waited = 0
+    while waited < timeout:
+        if backend.property(prop) == want:
+            return True
+        QTest.qWait(50)
+        waited += 50
+    return False
+
+
+def load_script(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def start_session_daemon():
+    control = load_script("armada_control_service", REPO / "system_files/usr/libexec/armada/armada-control")
+    etc = ROOT / "etc/armada"
+    control.CONFIG_PATHS["power"] = etc / "power-profiles.conf"
+    control.POWER_FACTORY_PATH = ROOT / "usr/share/armada/power-profiles.conf"
+    control.BOTTOM_SCREEN_BRIGHTNESS_PATH = etc / "bottom-screen-brightness"
+    control.BOTTOM_SHELL_PATH = etc / "bottom-shell"
+    control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
+    control.armada_buttons.SETTINGS = etc / "buttons.json"
+    control.armada_buttons.DEFAULT_PROFILE = ROOT / "default.yaml"
+    control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor"}
+    control.apply_bottom_screen_brightness = lambda value: value
+    control.rgb_supported = lambda: True
+    control.run = lambda command, timeout=20: None
+    control.session_systemctl = lambda *args, **kwargs: None
+
+    def run_rgb(command):
+        # What armada-rgb saves for "set --key value ...".
+        saved = json.loads((etc / "rgb.json").read_text())
+        names = {"enabled": "enabled", "link-brightness": "linkBrightness", "max-brightness": "maxBrightness",
+                 "color": "color", "saturation": "saturation", "brightness": "brightness"}
+        for flag, value in zip(command[1::2], command[2::2]):
+            key = names[flag.lstrip("-")]
+            saved[key] = value == "true" if value in ("true", "false") else value if key == "color" else int(value)
+        put("/etc/armada/rgb.json", json.dumps(saved))
+        return saved
+
+    control.run_rgb = run_rgb
+    profiles = {"/org/shadowblip/InputPlumber/CompositeDevice0": "Default"}
+
+    def busctl(*args, check=True):
+        if args[:2] == ("--list", "tree"):
+            return "\n".join(profiles) + "\n"
+        if args[0] == "get-property":
+            return f's "{profiles[args[2]]}"\n'
+        if args[0] == "call":
+            profiles[args[2]] = (re.search(r"^name: (.*)$", args[6], re.M).group(1)
+                                 if args[4] == "LoadProfileFromYaml" else "Default")
+        return ""
+
+    control.busctl = busctl
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(os.environ["ARMADA_SESSION_SOCKET"])
+    server.listen(8)
+
+    def serve():
+        while True:
+            conn, _ = server.accept()
+            control.serve_client(conn, control.handle_session)
+
+    threading.Thread(target=serve, daemon=True).start()
+    return profiles
+
+
+def main():
+    (ROOT / "usr/share/armada").mkdir(parents=True)
+    shutil.copy(REPO / "system_files/usr/share/armada/power-profiles.conf",
+                ROOT / "usr/share/armada/power-profiles.conf")
+    put("/etc/armada/rgb.json", json.dumps({"version": 1, "enabled": False, "brightness": 25,
+                                            "color": "FFFFFF", "saturation": 100}))
+    put("/etc/armada/bottom-screen-brightness", "55\n")
+    put("/run/armada/perf-state.json", "{}")
+    put("/default.yaml", "version: 1\nkind: DeviceProfile\nname: Default\nmapping: []\n")
+    steam = load_script("armada_steam_bridge", REPO / "decky/armada-control/py_modules/armada_control/steam_bridge.py")
+    steam.STATE_PATH = ROOT / "run/armada/steam-state.json"
+    steam.REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
+    steam.exchange(70)
+    inputplumber = start_session_daemon()
+    steps = [220, 285, 350, 401, 492, 545, 599, 615, 680]
+    put("/sys/class/devfreq/3d00000.gpu/available_frequencies", " ".join(str(m * 1000000) for m in steps) + "\n")
+    put("/sys/class/devfreq/3d00000.gpu/cur_freq", "492000000\n")
+    stub = ROOT / "device-env"
+    stub.write_text("#!/bin/sh\necho ARMADA_DEVICE_NAME=\"'AYN Thor'\"\necho ARMADA_SOC_CLASS=SM8550\n"
+                    "echo ARMADA_DEVICE_TAGS=ayn,ayn-thor,SM8550,dual-screen,rgb\n")
+    stub.chmod(0o755)
+    os.environ["ARMADA_DEVICE_ENV"] = str(stub)
+
+    powerd = subprocess.Popen(["/usr/bin/python3", str(HERE / "fake_powerd.py"),
+                               str(REPO / "system_files/usr/libexec/armada/armada-powerd")],
+                              stdout=subprocess.PIPE, text=True)
+    powerd.stdout.readline()
+
+    app = QGuiApplication(sys.argv[:1])
+    engine = QQmlApplicationEngine()
+    _root, backend = load(engine, mock=False)
+    win = shiboken6.wrapInstance(shiboken6.getCppPointer(_root)[0], QQuickWindow)
+    if not isinstance(win, QQuickWindow):
+        ptr = shiboken6.getCppPointer(_root)[0]
+        shiboken6.invalidate(_root)
+        win = shiboken6.wrapInstance(ptr, QQuickWindow)
+    win.show()
+    QTest.qWaitForWindowExposed(win)
+    touch = QTest.createTouchDevice()
+    QTest.qWait(300)
+
+    def item(name):
+        stack = [win.contentItem()]
+        while stack:
+            it = stack.pop()
+            if it.objectName() == name:
+                return it
+            stack.extend(it.childItems())
+        raise LookupError(name)
+
+    def at(it, fx, fy=0.5):
+        p = it.mapToScene(QPointF(it.width() * fx, it.height() * fy))
+        return QPoint(round(p.x()), round(p.y()))
+
+    def drag(a, b, steps=10):
+        QTest.touchEvent(win, touch).press(0, a).commit()
+        QTest.qWait(20)
+        for i in range(1, steps + 1):
+            QTest.touchEvent(win, touch).move(0, QPoint(a.x() + (b.x() - a.x()) * i // steps, a.y())).commit()
+            QTest.qWait(16)
+        QTest.touchEvent(win, touch).release(0, b).commit()
+        QTest.qWait(500)
+
+    check("reads device-env", backend.property("deviceName") == "AYN Thor"
+          and backend.property("socName") == "Snapdragon 8 Gen 2", backend.property("socName"))
+    check("reads profile from powerd", backend.property("profile") == "balanced")
+    curves = backend.property("fanCurves")
+    curves = curves.toVariant() if hasattr(curves, "toVariant") else curves
+    check("reads fan curves from power-profiles.conf", sorted(curves) == ["aggressive", "moderate", "relaxed"],
+          ",".join(sorted(curves)))
+    check("profile's fan curve", backend.property("fanCurve") == "moderate")
+
+    win.setProperty("currentIndex", 1)
+    QTest.qWait(500)
+    external_set("PerformanceProfile", "s", "Performance", STEAM_PROFILE)
+    check("follows a profile set through steamos-manager's interface", wait_for(backend, "profile", "performance"))
+    check("fan curve follows the profile", backend.property("fanCurve") == "aggressive")
+    check("the profile switcher on screen moves too", item("segments-profile").property("currentIndex") == 2)
+
+    external_set("CpuScalingGovernor", "s", "schedutil")
+    check("follows a governor change", wait_for(backend, "cpuGovernor", "schedutil"))
+
+    backend.setProfile("eco")
+    check("dashboard profile change reaches powerd", "'Eco'" in gdbus(
+        "--method", "org.freedesktop.DBus.Properties.Get", "org.armada.Power1", "Profile"))
+    check("and comes back to the dashboard", wait_for(backend, "profile", "eco"))
+
+    backend.setGpuLevel("manual")
+    check("dashboard GPU level reaches powerd", wait_for(backend, "gpuLevel", "manual"))
+    QTest.qWait(500)
+
+    gpu = item("slider-gpu")
+    flick = gpu.parentItem()
+    while flick is not None and "Flickable" not in flick.metaObject().className():
+        flick = flick.parentItem()
+    flick.setProperty("contentY", max(0, flick.property("contentHeight") - flick.height()))
+    QTest.qWait(300)
+    slider = next(c for c in gpu.childItems() if c.property("pressed") is not None)
+    start = slider.property("value")
+    drag(at(slider, 0.97), at(slider, 0.6))
+    check("GPU clock slider drag reaches powerd", backend.property("manualGpuClock") in (492, 545, 599)
+          and abs(slider.property("value") - steps.index(backend.property("manualGpuClock"))) < 0.01,
+          f"{backend.property('manualGpuClock')} MHz, handle {start} -> {slider.property('value')}")
+    drag(at(slider, 0.6), at(slider, 0.01))
+    clock = backend.property("manualGpuClock")
+    check("after refused clocks the slider shows what powerd holds", clock >= 300
+          and abs(slider.property("value") - steps.index(clock)) < 0.01,
+          f"powerd {clock} MHz, handle {slider.property('value')}")
+
+    start = backend.property("temperature")
+    QTest.qWait(2200)
+    check("follows powerd fan telemetry", backend.property("temperature") > start,
+          f"{start} -> {backend.property('temperature')}")
+
+    put("/etc/armada/rgb.json", json.dumps({"version": 1, "enabled": True, "brightness": 60,
+                                            "color": "ff8a00", "saturation": 90}))
+    check("follows lighting saved by Armada Control", wait_for(backend, "ledColor", "FF8A00")
+          and backend.property("ledEnabled") and backend.property("ledBrightness") == 60)
+
+    put("/etc/armada/bottom-screen-brightness", "30\n")
+    check("follows bottom brightness saved by Armada Control", wait_for(backend, "bottomBrightness", 30))
+
+    put("/etc/armada/power-profiles.conf", "[profile.eco]\nfan_curve=aggressive\n")
+    check("follows a fan curve edit in Armada Control", wait_for(backend, "fanCurve", "aggressive"))
+
+    game = subprocess.Popen(["sleep", "30"])
+    put(os.path.expanduser("~") + "/.local/share/Steam/steamapps/appmanifest_252950.acf",
+        '"AppState"\n{\n\t"appid"\t\t"252950"\n\t"name"\t\t"Rocket League"\n}\n')
+    put("/run/armada/perf-state.json", json.dumps({"override": {"appid": 252950, "pid": game.pid}}))
+    check("shows the game the session daemon recorded", wait_for(backend, "gameName", "Rocket League"))
+    game.kill()
+    game.wait()
+    check("clears it when the game exits", wait_for(backend, "gameName", "", timeout=4000))
+
+    check("root-owned controls are writable through the session socket", backend.property("ledWritable")
+          and backend.property("fanCurveWritable") and backend.property("bottomBrightnessWritable"))
+
+    backend.setLed({"color": "34C759", "brightness": 45})
+    check("dashboard lighting lands in Armada Control's file", wait_for(backend, "ledColor", "34C759")
+          and json.loads((ROOT / "etc/armada/rgb.json").read_text())["brightness"] == 45)
+
+    backend.setBottomBrightness(42)
+    check("dashboard bottom brightness is saved for Armada Control", wait_for(backend, "bottomBrightness", 42)
+          and (ROOT / "etc/armada/bottom-screen-brightness").read_text() == "42\n")
+
+    current = backend.property("profile")
+    backend.setFanCurve("relaxed")
+    check("dashboard fan curve lands in power-profiles.conf", wait_for(backend, "fanCurve", "relaxed")
+          and f"[profile.{current}]" in (ROOT / "etc/armada/power-profiles.conf").read_text())
+
+    put("/etc/armada/power-profiles.conf", f"[profile.{current}]\nfan_curve = 92:255,70:120,0:51\n")
+    check("shows a profile's own inline fan curve", wait_for(backend, "fanCurve", f"custom-{current}"))
+
+    check("shows Steam's top screen brightness", backend.property("brightnessAvailable")
+          and backend.property("brightness") == 70)
+    backend.setBrightness(35)
+    request = None
+    for _ in range(60):
+        QTest.qWait(50)
+        request = steam.exchange(70)
+        if request is not None:
+            break
+    check("dashboard top brightness reaches Steam", request == 35, f"request {request}")
+    steam.exchange(35)
+    check("and Steam's new value comes back", wait_for(backend, "brightness", 35))
+    steam.exchange(80)
+    check("follows a brightness change made in Steam", wait_for(backend, "brightness", 80))
+
+    check("button remap is offered for the Thor", wait_for(backend, "buttonsAvailable", True))
+    win.setProperty("currentIndex", 4)
+    QTest.qWait(700)
+
+    def tap(it):
+        point = at(it, 0.5)
+        QTest.touchEvent(win, touch).press(0, point).commit()
+        QTest.qWait(30)
+        QTest.touchEvent(win, touch).release(0, point).commit()
+        QTest.qWait(600)
+
+    tap(item("corner-bottomRight"))
+    tap(item("action-Screenshot"))
+    QTest.qWait(500)
+    mapping = backend.property("buttonMapping")
+    mapping = mapping.toVariant() if hasattr(mapping, "toVariant") else mapping
+    saved = json.loads((ROOT / "etc/armada/buttons.json").read_text())
+    check("remapping a corner on screen loads it into InputPlumber", mapping.get("bottomRight") == "Screenshot"
+          and saved["bottomRight"] == "Screenshot"
+          and all(v.startswith("Armada Buttons") for v in inputplumber.values()), str(mapping))
+    backend.resetButtons()
+    for _ in range(60):
+        QTest.qWait(50)
+        if set(inputplumber.values()) == {"Default"}:
+            break
+    check("reset puts InputPlumber's default profile back", set(inputplumber.values()) == {"Default"})
+
+    backend.setBottomShell("plasma")
+    check("bottom screen app choice is saved", wait_for(backend, "bottomShell", "plasma")
+          and (ROOT / "etc/armada/bottom-shell").read_text() == "plasma\n")
+
+    grab_dir = os.environ.get("SYNC_GRAB")
+    if grab_dir:
+        for page in (0, 1, 2):
+            win.setProperty("currentIndex", page)
+            QTest.qWait(1200)
+            win.grabWindow().save(f"{grab_dir}/device-{page}.png")
+
+    powerd.kill()
+    shutil.rmtree(ROOT, ignore_errors=True)
+    print(f"{len(failures)} failed", flush=True)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

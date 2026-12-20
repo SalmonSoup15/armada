@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import configparser
 import grp
+import io
 import json
 import os
 import pwd
@@ -18,6 +20,7 @@ sys.path.insert(0, "/usr/lib/armada")
 import armada_auto_hdr
 import armada_game_tweaks
 import armada_perf
+from armada_dashboard import buttons as armada_buttons
 
 SOCKET = Path("/run/armada/control.sock")
 SESSION_SOCKET = Path(armada_perf.SESSION_SOCKET)
@@ -48,6 +51,15 @@ BOTTOM_SCREEN_SERVICE = "armada-bottom-screen.service"
 GAME_MODE_SERVICE = "gamescope-session-plus@steam.service"
 PLASMA_SESSION = "/usr/libexec/armada/armada-plasma-session"
 BOTTOM_SCREEN_BRIGHTNESS_PATH = Path("/etc/armada/bottom-screen-brightness")
+POWER_FACTORY_PATH = Path("/usr/share/armada/power-profiles.conf")
+BOTTOM_SHELL_PATH = Path("/etc/armada/bottom-shell")
+BOTTOM_SHELLS = ("dashboard", "plasma")
+# Read by Armada Control's frontend, which applies them through Steam.
+STEAM_REQUESTS_PATH = Path("/run/armada/steam-requests.json")
+INPUTPLUMBER = "org.shadowblip.InputPlumber"
+COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
+BUTTONS_CHECK_INTERVAL = 10
+POWER_PROFILES = ("eco", "balanced", "performance")
 BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL = 2
 BACKLIGHT_ROOT = Path("/sys/class/backlight")
 DRM_ROOT = Path("/sys/class/drm")
@@ -625,6 +637,124 @@ def action_set_bottom_screen_brightness(request):
     return {"brightness": applied}
 
 
+def action_set_profile_fan_curve(request):
+    profile = request.get("profile")
+    curve = request.get("curve")
+    if profile not in POWER_PROFILES:
+        raise ValueError("invalid power profile")
+    if not isinstance(curve, str) or not curve:
+        raise ValueError("invalid fan curve")
+    power = CONFIG_PATHS["power"]
+    known = configparser.ConfigParser(interpolation=None)
+    known.optionxform = str
+    known.read([path for path in (POWER_FACTORY_PATH, power) if path.exists()])
+    if not known.has_option(f"fan_curve.{curve}", "curve"):
+        raise ValueError("unknown fan curve")
+    # Only this key changes; Armada Control renders the rest of the file.
+    local = configparser.ConfigParser(interpolation=None)
+    local.optionxform = str
+    if power.exists():
+        local.read(power)
+    section = f"profile.{profile}"
+    if not local.has_section(section):
+        local.add_section(section)
+    local.set(section, "fan_curve", curve)
+    text = io.StringIO()
+    local.write(text)
+    atomic_write(power, text.getvalue())
+    run(["/usr/bin/armada-power", "reload"], timeout=15)
+    return {"profile": profile, "curve": curve}
+
+
+def bottom_shell():
+    try:
+        value = BOTTOM_SHELL_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return BOTTOM_SHELLS[0]
+    return value if value in BOTTOM_SHELLS else BOTTOM_SHELLS[0]
+
+
+def action_get_bottom_shell(request):
+    return {"shell": bottom_shell()}
+
+
+def action_set_bottom_shell(request):
+    shell = request.get("shell")
+    if shell not in BOTTOM_SHELLS:
+        raise ValueError("invalid bottom-screen shell")
+    if shell != bottom_shell():
+        atomic_write(BOTTOM_SHELL_PATH, f"{shell}\n")
+        session_systemctl("try-restart", BOTTOM_SCREEN_SERVICE, check=False)
+    return {"shell": shell}
+
+
+def action_request_steam_brightness(request):
+    brightness = request.get("brightness")
+    if not isinstance(brightness, int) or isinstance(brightness, bool) or not 0 <= brightness <= 100:
+        raise ValueError("invalid brightness")
+    atomic_write(STEAM_REQUESTS_PATH, json.dumps({"seq": time.time_ns(), "brightness": brightness}) + "\n")
+    return {"brightness": brightness}
+
+
+def busctl(*args, check=True):
+    return subprocess.run(["/usr/bin/busctl", "--system", *args], capture_output=True, text=True,
+                          timeout=5, check=check).stdout
+
+
+def composite_devices():
+    try:
+        tree = busctl("--list", "tree", INPUTPLUMBER, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [path for path in tree.split() if re.fullmatch(r"/org/shadowblip/InputPlumber/CompositeDevice\d+", path)]
+
+
+def device_profile_name(path):
+    out = busctl("get-property", INPUTPLUMBER, path, COMPOSITE_DEVICE, "ProfileName", check=False).strip()
+    match = re.fullmatch(r's "(.*)"', out)
+    return match.group(1) if match else None
+
+
+def ensure_buttons(env=None):
+    """Load the saved button remap into each InputPlumber device that lacks it."""
+    env = device_env() if env is None else env
+    device_id = env.get("ARMADA_DEVICE_ID", "")
+    if not armada_buttons.layout(device_id):
+        return
+    mapping = armada_buttons.load(armada_buttons.SETTINGS)
+    profile = armada_buttons.profile_yaml(device_id, mapping)
+    wanted = armada_buttons.profile_name(device_id, mapping)
+    for path in composite_devices():
+        try:
+            name = device_profile_name(path)
+            if profile is not None and name != wanted:
+                busctl("call", INPUTPLUMBER, path, COMPOSITE_DEVICE, "LoadProfileFromYaml", "s", profile)
+            elif profile is None and armada_buttons.is_ours(name):
+                busctl("call", INPUTPLUMBER, path, COMPOSITE_DEVICE, "LoadProfilePath", "s",
+                       str(armada_buttons.DEFAULT_PROFILE))
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"armada-control: button remap on {path} failed: {error}", file=sys.stderr)
+
+
+def action_get_buttons(request):
+    device_id = device_env().get("ARMADA_DEVICE_ID", "")
+    corners = armada_buttons.layout(device_id)
+    mapping = armada_buttons.load(armada_buttons.SETTINGS)
+    return {
+        "corners": corners,
+        "actions": {key: info["label"] for key, info in armada_buttons.ACTIONS.items()},
+        "mapping": {corner: mapping.get(corner, info["source"]) for corner, info in corners.items()},
+    }
+
+
+def action_set_buttons(request):
+    env = device_env()
+    mapping = armada_buttons.validate(env.get("ARMADA_DEVICE_ID", ""), request.get("mapping"))
+    atomic_write(armada_buttons.SETTINGS, json.dumps(mapping, indent=1, sort_keys=True) + "\n")
+    ensure_buttons(env)
+    return {"mapping": mapping}
+
+
 def action_set_bottom_screen_enabled(request):
     enabled = request.get("enabled")
     if not isinstance(enabled, bool):
@@ -1041,6 +1171,10 @@ ACTIONS = {
     "set_mtp_enabled": action_set_mtp_enabled,
     "set_bottom_screen_enabled": action_set_bottom_screen_enabled,
     "set_bottom_screen_brightness": action_set_bottom_screen_brightness,
+    "get_bottom_shell": action_get_bottom_shell,
+    "set_bottom_shell": action_set_bottom_shell,
+    "get_buttons": action_get_buttons,
+    "set_buttons": action_set_buttons,
     "set_companion_locked": action_set_companion_locked,
     "get_desktop_mode": action_get_desktop_mode,
     "set_desktop_mode": action_set_desktop_mode,
@@ -1049,6 +1183,19 @@ ACTIONS = {
     "reapply_perf": action_reapply_perf,
     "reload_input_ranges": action_reload_input_ranges,
     "restart_game_mode": action_restart_game_mode,
+}
+
+
+SESSION_SETTINGS = {
+    "get_rgb": action_get_rgb,
+    "set_rgb": action_set_rgb,
+    "set_bottom_screen_brightness": action_set_bottom_screen_brightness,
+    "set_profile_fan_curve": action_set_profile_fan_curve,
+    "get_bottom_shell": action_get_bottom_shell,
+    "set_bottom_shell": action_set_bottom_shell,
+    "request_steam_brightness": action_request_steam_brightness,
+    "get_buttons": action_get_buttons,
+    "set_buttons": action_set_buttons,
 }
 
 
@@ -1067,6 +1214,10 @@ def handle_session(request, conn):
         return PERF.game_launched(appid, pid)
     if action == "reapply_perf":
         return PERF.reapply()
+    # Settings the bottom-screen dashboard changes; each validates its payload.
+    handler = SESSION_SETTINGS.get(action)
+    if handler is not None:
+        return handler(request)
     raise ValueError("unknown action")
 
 
@@ -1137,11 +1288,20 @@ def main():
 
     selector.register(control, selectors.EVENT_READ, accept_control)
     selector.register(session, selectors.EVENT_READ, accept_session)
+    # InputPlumber drops a loaded profile when it recreates a device.
+    buttons_checked = 0.0
     while True:
         for key, _events in selector.select(BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL):
             key.data()
         PERF.retry_auto_hdr()
         restore_bottom_screen_brightness(bottom_screen_backlight)
+        if time.monotonic() - buttons_checked >= BUTTONS_CHECK_INTERVAL:
+            buttons_checked = time.monotonic()
+            if armada_buttons.SETTINGS.exists():
+                try:
+                    ensure_buttons()
+                except Exception as error:
+                    print(f"armada-control: button remap check failed: {error}", file=sys.stderr)
 
 
 def handle(request):

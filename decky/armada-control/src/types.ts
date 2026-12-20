@@ -217,6 +217,7 @@ export interface DeviceConfig {
 export interface ExperimentalConfig {
   bottomScreenSupported: boolean;
   bottomScreenEnabled: boolean;
+  bottomShell: string;
   bottomScreenBrightnessSupported: boolean;
   bottomScreenActive: boolean;
   bottomScreenBrightness: number;

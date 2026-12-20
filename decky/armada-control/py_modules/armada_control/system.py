@@ -206,6 +206,17 @@ def bottom_screen_active():
     return bottom_screen_status()["active"]
 
 
+def bottom_shell():
+    try:
+        return str(call("get_bottom_shell").get("shell") or "dashboard")
+    except Exception:
+        return "dashboard"
+
+
+def set_bottom_shell(shell):
+    return str(call("set_bottom_shell", shell=shell).get("shell"))
+
+
 def set_bottom_screen_brightness(brightness):
     return int(call("set_bottom_screen_brightness", brightness=brightness).get("brightness", 0))
 

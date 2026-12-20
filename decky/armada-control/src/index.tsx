@@ -15,6 +15,7 @@ import {
 import { factoryDefaultTransition } from "./lib/protonPolicy";
 import { registerSteamProfileLocalization } from "./lib/steamProfileLocalization";
 import { registerLockWatcher } from "./lib/lockWatcher";
+import { registerSteamBridge } from "./lib/steamBridge";
 import { registerLowPowerDownloadEntry } from "./lib/lowPowerDownloads";
 import { registerGameSettingsShortcut } from "./lib/gameSettingsShortcut";
 import { runGameSettingsMutation } from "./lib/gameSettingsQueue";
@@ -23,6 +24,7 @@ export default definePlugin(() => {
   let unregisterLibraryWatcher = () => {};
   const unregisterProfileLocalization = registerSteamProfileLocalization();
   const unregisterLockWatcher = registerLockWatcher();
+  const unregisterSteamBridge = registerSteamBridge();
   const unregisterLowPowerDownloadEntry = registerLowPowerDownloadEntry();
   const unregisterGameSettingsShortcut = registerGameSettingsShortcut();
   const persistHandledGames = () => {
@@ -109,6 +111,7 @@ export default definePlugin(() => {
       unregisterLibraryWatcher();
       unregisterProfileLocalization();
       unregisterLockWatcher();
+      unregisterSteamBridge();
       unregisterLowPowerDownloadEntry();
       unregisterGameSettingsShortcut();
     },

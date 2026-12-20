@@ -1,0 +1,186 @@
+import QtQuick
+
+Page {
+    id: page
+    required property QtObject backend
+    property string corner: ""
+
+    readonly property var dimChoices: [0, 30, 60, 300]
+    readonly property var actionOrder: ["Guide", "QuickAccess", "Select", "Start", "Screenshot",
+                                        "LeftPaddle1", "RightPaddle1", "LeftPaddle2", "RightPaddle2", "None"]
+
+    onActiveChanged: if (!active) corner = ""
+
+    Card {
+        width: parent.width
+        visible: page.backend.buttonsAvailable
+        title: "Screen buttons"
+        trailing: "Tap a button to change it"
+        spacing: Theme.u(12)
+
+        ButtonMap {
+            objectName: "button-map"
+            width: parent.width
+            corners: page.backend.buttonCorners
+            actions: page.backend.buttonActions
+            mapping: page.backend.buttonMapping
+            selected: page.corner
+            onPicked: c => page.corner = page.corner === c ? "" : c
+        }
+
+        Item {
+            id: picker
+            width: parent.width
+            clip: true
+            readonly property bool open: page.corner !== ""
+            height: open ? pickerBody.implicitHeight : 0
+            opacity: open ? 1 : 0
+            Behavior on height { NumberAnimation { duration: Theme.durPage; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+            Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+
+            Column {
+                id: pickerBody
+                width: parent.width
+                spacing: Theme.u(8)
+
+                Label {
+                    readonly property var info: page.backend.buttonCorners[page.corner]
+                    text: info ? info.label + " button does" : ""
+                    size: 13
+                    color: Theme.text3
+                }
+                Flow {
+                    width: parent.width
+                    spacing: Theme.u(8)
+                    Repeater {
+                        model: page.actionOrder.filter(a => page.backend.buttonActions[a] !== undefined)
+                        Rectangle {
+                            required property var modelData
+                            readonly property bool current: page.corner !== ""
+                                && (page.backend.buttonMapping[page.corner] || "") === modelData
+                            objectName: "action-" + modelData
+                            width: Math.max(Theme.u(96), actionLabel.implicitWidth + Theme.u(28))
+                            height: Theme.u(44)
+                            radius: Theme.radius
+                            color: current ? Theme.accent : Theme.cardRaised
+                            Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+                            Label {
+                                id: actionLabel
+                                anchors.centerIn: parent
+                                text: page.backend.buttonActions[parent.modelData]
+                                size: 14
+                                strong: parent.current
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                color: "#ffffff"
+                                opacity: actionTap.pressed ? 0.1 : 0
+                            }
+                            TapHandler {
+                                id: actionTap
+                                onTapped: {
+                                    page.backend.setButton(page.corner, parent.modelData);
+                                    page.corner = "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingRow {
+            label: "Reset buttons"
+            description: "Back to what each button does out of the box"
+            icon: "reset"
+            divider: false
+            Rectangle {
+                width: Theme.u(96)
+                height: Theme.u(40)
+                radius: Theme.radius
+                color: Theme.cardRaised
+                Label { anchors.centerIn: parent; text: "Reset"; size: 14 }
+                opacity: resetTap.pressed ? 0.6 : 1
+                TapHandler {
+                    id: resetTap
+                    onTapped: {
+                        page.corner = "";
+                        page.backend.resetButtons();
+                    }
+                }
+            }
+        }
+    }
+
+    Card {
+        width: parent.width
+        title: "Bottom screen"
+        spacing: Theme.u(10)
+
+        Label { visible: page.backend.bottomShellAvailable; text: "App on the bottom screen"; size: 13; color: Theme.text3 }
+        SegmentedControl {
+            visible: page.backend.bottomShellAvailable
+            model: ["Dashboard", "Plasma Mobile"]
+            currentIndex: page.backend.bottomShell === "plasma" ? 1 : 0
+            onActivated: i => page.backend.setBottomShell(i === 1 ? "plasma" : "dashboard")
+        }
+
+        Label { text: "Turn the screen dark after"; size: 13; color: Theme.text3 }
+        SegmentedControl {
+            model: ["Never", "30 s", "1 min", "5 min"]
+            currentIndex: Math.max(0, page.dimChoices.indexOf(page.backend.dimSeconds))
+            onActivated: i => page.backend.setPref("dimSeconds", page.dimChoices[i])
+        }
+
+        Label { text: "Open on"; size: 13; color: Theme.text3 }
+        SegmentedControl {
+            model: ["Quick", "Power", "LEDs", "Monitor"]
+            currentIndex: Math.min(3, page.backend.startPage)
+            onActivated: i => page.backend.setPref("startPage", i)
+        }
+    }
+
+    Card {
+        width: parent.width
+        title: "Display"
+
+        SettingRow {
+            label: "24-hour clock"
+            icon: "clock"
+            SteamToggle {
+                checked: page.backend.clock24
+                onToggled: on => page.backend.setPref("clock24", on)
+            }
+        }
+        SettingRow {
+            label: "Temperatures in Fahrenheit"
+            icon: "thermo"
+            divider: false
+            SteamToggle {
+                checked: page.backend.fahrenheit
+                onToggled: on => page.backend.setPref("fahrenheit", on)
+            }
+        }
+    }
+
+    Card {
+        width: parent.width
+        title: "About"
+
+        Repeater {
+            model: [
+                { k: "Device", v: page.backend.deviceName },
+                { k: "Chip", v: page.backend.socName },
+                { k: "Armada", v: page.backend.armadaVersion || "Unknown" }
+            ]
+            SettingRow {
+                required property var modelData
+                required property int index
+                label: modelData.k
+                divider: index < 2
+                Label { text: modelData.v; size: 15; color: Theme.text2 }
+            }
+        }
+    }
+}

@@ -176,6 +176,8 @@ desktop_pkgs=(
     libdbusmenu-gtk3
     qt6-qttools
     qt6-qtvirtualkeyboard
+    # armada-dashboard, the bottom-screen app
+    python3-pyside6
     xorg-x11-server-Xwayland
     zenity
 
