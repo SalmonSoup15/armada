@@ -65,7 +65,9 @@ jobs:
           OWN_PKG: ${{ steps.tag.outputs.registry }}/armada/pkg
         run: |
           set -euo pipefail
-          echo "${GH_TOKEN}" | skopeo login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          # Upstream anonymously: a repository token is refused for another owner's packages.
+          own_auth="${RUNNER_TEMP}/own-auth.json"
+          echo "${GH_TOKEN}" | skopeo login --authfile "${own_auth}" "${{ steps.tag.outputs.registry }}" -u "${GITHUB_ACTOR}" --password-stdin
           matrix='[]'
           refs=""
           for dir in packages/*/; do
@@ -75,12 +77,11 @@ jobs:
             hash="$(packages/package-hash.sh "${pkg}")"
             var="$(printf '%s' "${pkg}" | tr '[:lower:]-' '[:upper:]_')_REF"
             ref=""
-            for candidate in "${UPSTREAM_PKG}/${pkg}:${hash}" "${OWN_PKG}/${pkg}:${hash}"; do
-              if skopeo inspect --raw "docker://${candidate}" >/dev/null 2>&1; then
-                ref="${candidate}"
-                break
-              fi
-            done
+            if skopeo inspect --raw "docker://${UPSTREAM_PKG}/${pkg}:${hash}" >/dev/null 2>&1; then
+              ref="${UPSTREAM_PKG}/${pkg}:${hash}"
+            elif skopeo inspect --authfile "${own_auth}" --raw "docker://${OWN_PKG}/${pkg}:${hash}" >/dev/null 2>&1; then
+              ref="${OWN_PKG}/${pkg}:${hash}"
+            fi
             if [ -n "${ref}" ]; then
               echo "::notice::${pkg} reused (${ref})"
             else
@@ -153,7 +154,8 @@ jobs:
           REF: ${{ matrix.ref }}
         run: |
           set -euxo pipefail
-          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          # Scoped to the owner, so upstream images stay anonymous pulls.
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin "${REF%%/armada/*}"
           buildah build \
             -f packages/Containerfile \
             --target "out-${PACKAGE}" \
@@ -203,8 +205,9 @@ jobs:
 
       - name: Log in to GHCR
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
-          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login -u "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          # Scoped to the owner, so upstream images stay anonymous pulls.
+          echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${GITHUB_ACTOR}" --password-stdin "${IMAGE%/armada}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login -u "${GITHUB_ACTOR}" --password-stdin "${IMAGE%/armada}"
 
       - name: Write package refs
         run: |
@@ -318,7 +321,7 @@ jobs:
           ARMADA_IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           set -euxo pipefail
-          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login "${IMAGE%/armada}" -u "${GITHUB_ACTOR}" --password-stdin
           JUST_BIN=$(command -v just)
           sudo git config --global --add safe.directory "${GITHUB_WORKSPACE}"
           # From the pushed image, so the installed system's bootc origin is the fork's tag.
