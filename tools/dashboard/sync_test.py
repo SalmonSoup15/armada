@@ -96,6 +96,8 @@ def start_session_daemon():
     control = load_script("armada_control_service", REPO / "system_files/usr/libexec/armada/armada-control")
     CONTROL["module"] = control
     control.armada_overclock.STATE_FILE = ROOT / "var/lib/armada/overclock.json"
+    # tmpfiles creates it on a device, and the dashboard only watches existing directories.
+    (ROOT / "var/lib/armada").mkdir(parents=True, exist_ok=True)
     control.armada_overclock.LOCK_FILE = ROOT / "run/armada/overclock-tune.lock"
     etc = ROOT / "etc/armada"
     control.CONFIG_PATHS["power"] = etc / "power-profiles.conf"
@@ -464,7 +466,7 @@ def main():
                                                       "gpu": [{"mhz": 680, "result": "pass", "detail": ""}],
                                                       "result": {"gpuMaxMhz": 680, "cpuBoost": False}}))
     check("follows the tuner's results", wait_var("overclock", lambda o: o["status"] == "passed"
-                                                  and o["result"]["gpuMaxMhz"] == 680))
+                                                  and o["result"]["gpuMaxMhz"] == 680), str(var("overclock")))
     control.run = lambda command, timeout=20: None
 
     grab_dir = os.environ.get("SYNC_GRAB")
