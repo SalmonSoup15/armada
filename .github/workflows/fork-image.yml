@@ -41,6 +41,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Resolve the image tag
         id: tag
@@ -63,8 +65,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWN_PKG: ${{ steps.tag.outputs.registry }}/armada/pkg
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          # Every package hash covers packages/Containerfile whole, so adding a
+          # package changes them all. A package whose own stages and the shared
+          # ones match the branch point can use upstream's image for that point.
+          base_tree="${RUNNER_TEMP}/base"
+          mkdir -p "${base_tree}"
+          cp -a packages "${base_tree}/"
+          base="$(git merge-base HEAD "origin/${DEFAULT_BRANCH}")"
+          git show "${base}:packages/Containerfile" > "${base_tree}/packages/Containerfile"
+          stages_of() {
+            awk -v keep="$2" '
+              /^FROM / {
+                drop = 0
+                if (match($0, / AS (pkg|out)-[^ ]+$/)) {
+                  name = substr($0, RSTART + 4)
+                  sub(/^(pkg|out)-/, "", name)
+                  drop = (name != keep)
+                }
+              }
+              !drop' "$1"
+          }
           # Upstream anonymously: a repository token is refused for another owner's packages.
           own_auth="${RUNNER_TEMP}/own-auth.json"
           echo "${GH_TOKEN}" | skopeo login --authfile "${own_auth}" "${{ steps.tag.outputs.registry }}" -u "${GITHUB_ACTOR}" --password-stdin
@@ -77,8 +100,14 @@ jobs:
             hash="$(packages/package-hash.sh "${pkg}")"
             var="$(printf '%s' "${pkg}" | tr '[:lower:]-' '[:upper:]_')_REF"
             ref=""
+            base_hash=""
+            if cmp -s <(stages_of packages/Containerfile "${pkg}") <(stages_of "${base_tree}/packages/Containerfile" "${pkg}"); then
+              base_hash="$("${base_tree}/packages/package-hash.sh" "${pkg}")"
+            fi
             if skopeo inspect --raw "docker://${UPSTREAM_PKG}/${pkg}:${hash}" >/dev/null 2>&1; then
               ref="${UPSTREAM_PKG}/${pkg}:${hash}"
+            elif [ -n "${base_hash}" ] && skopeo inspect --raw "docker://${UPSTREAM_PKG}/${pkg}:${base_hash}" >/dev/null 2>&1; then
+              ref="${UPSTREAM_PKG}/${pkg}:${base_hash}"
             elif skopeo inspect --authfile "${own_auth}" --raw "docker://${OWN_PKG}/${pkg}:${hash}" >/dev/null 2>&1; then
               ref="${OWN_PKG}/${pkg}:${hash}"
             fi
