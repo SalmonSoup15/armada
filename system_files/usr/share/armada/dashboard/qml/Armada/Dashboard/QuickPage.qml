@@ -201,7 +201,7 @@ Page {
         }
         Item {
             objectName: "quick-framegen"
-            visible: page.velaGame !== null && page.velaGame.framegen.ready
+            visible: page.backend.vela.installed && page.backend.gameAppid !== ""
             width: parent.width
             height: Theme.u(50)
             Icon {
@@ -218,7 +218,15 @@ Page {
                 size: 16
                 color: Theme.textBody
             }
+            Label {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: quickFrames.status
+                size: 15
+                color: Theme.text3
+            }
             FrameGenChoice {
+                id: quickFrames
                 x: Theme.u(166)
                 width: parent.width - x
                 anchors.verticalCenter: parent.verticalCenter

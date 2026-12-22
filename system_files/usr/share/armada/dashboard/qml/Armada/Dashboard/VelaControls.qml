@@ -10,22 +10,7 @@ Column {
     readonly property var framegen: game && game.framegen ? game.framegen : ({ on: false, target: 0, cap: 0, quality: "quality", steamLimit: 0 })
     readonly property var upscale: game && game.upscale ? game.upscale : ({ profile: "off" })
 
-    // Why nothing can be changed, or empty.
-    readonly property string blocked: {
-        if (!game) return "Asking Vela...";
-        if (game.blocked === "anticheat") return "This game uses anti-cheat, so Vela stays off.";
-        if (game.blocked === "opengl") return "Vela needs a DirectX or Vulkan game.";
-        if (game.blocked === "not_installed") return "Vela cannot find this game yet. Start it once, then look again.";
-        if (game.blocked) return "Vela did not answer. Open it in the Quick Access Menu.";
-        if (game.paused) return "Vela is paused for all games. Resume it in the Quick Access Menu.";
-        return "";
-    }
-    readonly property string npu: {
-        if (framegen.ready) return "";
-        return framegen.installed ? "Vela's NPU service is not running. Check its System tab in the Quick Access Menu."
-                                  : "Needs Vela's NPU package: open Vela in the Quick Access Menu, then System, Install NPU.";
-    }
-    readonly property bool open: blocked === "" && backend.settingsWritable
+    readonly property bool open: game !== null && !game.blocked && !game.paused && backend.settingsWritable
 
     visible: vela.installed && appid !== ""
     width: parent ? parent.width : 0
@@ -46,6 +31,7 @@ Column {
         spacing: Theme.u(10)
         trailing: {
             const f = section.framegen;
+            if (frames.status !== "") return frames.status;
             if (!section.open) return "";
             if (section.game.restart) return "Restart the game to apply";
             if (f.on && f.state === "active" && f.shownFps > 0) return f.realFps + " to " + f.shownFps + " FPS";
@@ -53,16 +39,14 @@ Column {
             return "";
         }
 
-        Note { text: section.blocked }
         FrameGenChoice {
+            id: frames
             objectName: "vela-framegen"
-            visible: section.open
-            enabled: section.npu === "" || section.framegen.on
+            enabled: section.backend.settingsWritable
             opacity: enabled ? 1 : 0.5
             vela: section.vela
             appid: section.appid
         }
-        Note { visible: section.open && text !== ""; text: section.npu }
         Choice {
             objectName: "vela-target"
             readonly property var rates: [60, 90, 120, 144].filter(r => r < 144 || section.framegen.target === r || section.framegen.refresh >= r)

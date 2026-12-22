@@ -268,7 +268,11 @@ def main():
     tap(center(item("tab-1")))
     check("Vela is asked about the running game", vela.property("watch") == backend.property("gameAppid"))
     game = plain(vela.property("game"))
+    vela.setProperty("game", {**game, "framegen": {**game["framegen"], "on": False, "ready": False, "installed": False}})
+    check("a missing NPU package reads Not installed", "Not installed" in [i.property("status") for i in every("vela-framegen")]
+          and not item("vela-framegen").isVisible())
     vela.setProperty("game", {**game, "blocked": "anticheat"})
+    check("an anti-cheat game reads Unavailable", "Unavailable" in [i.property("status") for i in every("vela-framegen")])
     check("an anti-cheat game offers no Vela controls", not item("vela-framegen").isVisible() and not item("vela-upscale").isVisible())
     vela.setProperty("game", game)
     tap(center(item("vela-framegen"), fx=5.5 / 6))
