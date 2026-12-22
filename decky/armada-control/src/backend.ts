@@ -45,8 +45,17 @@ export const setPanel = (attr: PanelAttr, value: number) => call<[PanelAttr, num
 export const savePanel = (attr: PanelAttr) => call<[PanelAttr], { saved: number | null }>("save_panel", attr);
 export const setBottomScreenEnabled = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_enabled", enabled);
 export const setBottomShell = (shell: string) => call<[string], string>("set_bottom_shell", shell);
-export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null } };
-export const steamBridge = (brightness: number | null, keyboard: boolean) => call<[number | null, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard);
+export type VelaChange = {
+  seq: number;
+  appid: string;
+  framegen?: { on: boolean; mult?: "auto" | number; target?: number; cap?: number; quality?: string };
+  upscale?: string;
+};
+export type VelaRequests = { watch: string | null; changes: VelaChange[] };
+export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null }; vela?: VelaRequests };
+export const steamBridge = (brightness: number | null, keyboard: boolean, vela: boolean) =>
+  call<[number | null, boolean, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard, vela);
+export const reportVelaState = (state: Record<string, unknown>) => call<[Record<string, unknown>], void>("vela_state", state);
 export const setBottomScreenBrightness = (brightness: number) => call<[number], number>("set_bottom_screen_brightness", brightness);
 export const setBottomScreenBrightnessSync = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_brightness_sync", enabled);
 export const getBottomScreenActive = () => call<[], boolean>("get_bottom_screen_active");

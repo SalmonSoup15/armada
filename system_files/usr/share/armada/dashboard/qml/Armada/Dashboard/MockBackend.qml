@@ -125,7 +125,7 @@ QtObject {
     property real fps: -1
 
     // Current game, from the session daemon on the device
-    property string gameName: "Rocket League"
+    property string gameName: "Hades II"
     property int gameSeconds: 1325
 
     // armada-rgb
@@ -169,8 +169,33 @@ QtObject {
     function setPref(key, value) { backend[key] = value }
 
     signal settingFailed(string what, string reason)
+
+    property QtObject vela: QtObject {
+        property bool installed: true
+        property string watch: ""
+        property string error: ""
+        property var game: ({
+            appid: "1145350", blocked: "", paused: false, running: true, restart: false,
+            framegen: { on: true, mult: 2, target: 60, cap: 0, quality: "quality", ready: true, installed: true,
+                        ultra: false, refresh: 120, state: "active", realFps: 40, shownFps: 60, steamLimit: 0 },
+            upscale: { profile: "off", builtin: true, ready: true }
+        })
+        function setFramegen(appid, patch) {
+            const next = Object.assign({}, game);
+            next.framegen = Object.assign({}, game.framegen, patch);
+            const f = next.framegen;
+            f.shownFps = f.target || Math.min(120, f.realFps * (f.mult === "auto" ? 2 : f.mult));
+            f.state = f.on ? "active" : "";
+            game = next;
+        }
+        function setUpscale(appid, profile) {
+            const next = Object.assign({}, game);
+            next.upscale = Object.assign({}, game.upscale, { profile: profile });
+            game = next;
+        }
+    }
     readonly property bool settingsWritable: true
-    property string gameAppid: "252950"
+    property string gameAppid: "1145350"
     readonly property var options: ({
         fexProfiles: [{ id: "default", label: "Default" }, { id: "fast", label: "Fast" }, { id: "compatible", label: "Compatible" }],
         fexSwitches: [{ id: "TSOEnabled", label: "TSO" }, { id: "X87ReducedPrecision", label: "Reduced x87 precision" },
@@ -203,7 +228,7 @@ QtObject {
     property var tweaks: ({
         global: { fexProfile: "default", thunks: { Vulkan: true, GL: true, drm: true }, nice: 0 },
         factory: { fexProfile: "default" },
-        games: { "252950": { name: "Rocket League", fexProfile: "fast", cores: "big" } }
+        games: { "1145350": { name: "Hades II", fexProfile: "fast", cores: "big" } }
     })
     property var system: ({ ssh: false, mtp: false, swipe: true, gyroSupported: true, gyro: true,
                             gyroOrientation: "default", controllerType: "deck-uhid", desktopMode: "desktop",

@@ -1,5 +1,6 @@
-import { steamBridge } from "../backend";
+import { reportVelaState, steamBridge } from "../backend";
 import { SteamKeyboard } from "./steamKeyboard";
+import { VelaBridge } from "./velaBridge";
 
 const POLL_MS = 100;
 const IDLE_POLLS = 3;
@@ -36,7 +37,7 @@ export function registerSteamBridge(): () => void {
       return;
     }
     busy = true;
-    steamBridge(brightness, !stopped && keyboard.showing)
+    steamBridge(brightness, !stopped && keyboard.showing, !stopped && vela.installed())
       .then((reply) => {
         if (stopped) return;
         if (reply === null) {
@@ -48,6 +49,7 @@ export function registerSteamBridge(): () => void {
         }
         keyboard.setClaimed(reply?.keyboard?.claimed === true);
         keyboard.run(reply?.keyboard?.command ?? null);
+        vela.update(reply?.vela);
       })
       .catch(() => {})
       .finally(() => {
@@ -59,6 +61,7 @@ export function registerSteamBridge(): () => void {
       });
   };
   const keyboard = new SteamKeyboard(exchange);
+  const vela = new VelaBridge(reportVelaState);
 
   let polls = 0;
   const timer = window.setInterval(() => {

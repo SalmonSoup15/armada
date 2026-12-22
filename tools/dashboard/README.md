@@ -53,6 +53,7 @@ release, so a refused or clamped write snaps back.
 | USB file transfer, swipe gestures, sleep mode, desktop mode, bottom screen on/off | systemd units, `/etc/armada/*.conf`, steamos-manager | file watch, and the daemon's getters when Settings opens | session socket, the same actions Armada Control's backend calls |
 | SSH | `sshd` | the daemon's getter | read-only here |
 | Overclock tuning (devices with `ARMADA_OVERCLOCK=1`) | `/var/lib/armada/overclock.json`, written by `armada-overclock-tune` | file watch, and the daemon every 2 s while tuning runs | session socket `start_overclock_tune`, `cancel_overclock_tune`, `reset_overclock_tune`; the tuner, not the caller, decides the clocks |
+| Frame generation and upscaling, with the Vela plugin installed | Vela's own state for the game on show, mirrored to `/run/armada/vela-state.json` by Armada Control | file watch | session socket `vela`; Armada Control calls Vela's backend and sets the launch options Vela returns |
 | Current game | `/run/armada/perf-state.json`, name from the appmanifest | file watch, process check every 2 s | - |
 | Wi-Fi, Bluetooth | NetworkManager, BlueZ | `PropertiesChanged` | their D-Bus properties (polkit) |
 | Volume, microphone | PipeWire default sink and source (`wpctl`) | poll every 2 s | `wpctl` |
@@ -78,6 +79,14 @@ changes, reports them, and applies the dashboard's requests with
 `SetBrightness`. If Steam lacks that API the top-screen slider stays hidden.
 Steam's brightness writes drive both panels unless Sync Brightness is off, so
 the dashboard shows a bottom-screen slider only then.
+
+Vela's settings belong to Vela. While its controls are on screen the dashboard
+names the game, and Armada Control's frontend (`src/lib/velaBridge.ts`) asks
+Vela's backend about it through Decky, as Vela's panel does. A change goes the
+same way, so Vela's checks and its refusal of anti-cheat games hold here too.
+Vela looks for anti-cheat only near the game's executable; for Epic games
+`armada-game-launch` and `armada-epic-launch` look through the whole game folder
+and leave Vela out. Without Vela nothing is shown and nothing is asked.
 
 Dashboard preferences (dim timeout, start tab, clock format, temperature unit,
 keyboard for text boxes) are the dashboard's own and live in `~/.config/armada/dashboard.json`.

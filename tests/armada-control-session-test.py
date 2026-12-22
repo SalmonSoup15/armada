@@ -127,6 +127,29 @@ with tempfile.TemporaryDirectory() as tmp:
     refused({"action": "steam_keyboard", "claimed": "yes"})
     refused({"action": "steam_keyboard", "claimed": True, "command": "a"})
 
+    # Vela changes are checked key by key, and queued for Armada Control's frontend.
+    control.VELA_REQUESTS_PATH = tmp / "run/vela-requests.json"
+    vela = {"action": "vela", "watch": "620"}
+    assert control.handle_session({**vela, "pid": 1}, Conn(1000)) == {"seq": None}
+    assert json.loads(control.VELA_REQUESTS_PATH.read_text()) == {"pid": 4242, "watch": "620", "changes": []}
+    framegen = {"on": True, "mult": "auto", "target": 60, "cap": 0, "quality": "fast"}
+    first = control.handle_session({**vela, "change": {"appid": "620", "framegen": framegen}}, Conn(1000))["seq"]
+    second = control.handle_session({**vela, "change": {"appid": "620", "upscale": "light"}}, Conn(1000))["seq"]
+    assert first < second < 2 ** 53
+    changes = json.loads(control.VELA_REQUESTS_PATH.read_text())["changes"]
+    assert changes == [{"seq": first, "appid": "620", "framegen": framegen}, {"seq": second, "appid": "620", "upscale": "light"}]
+    for change in ({"appid": "620"}, {"appid": 620, "upscale": "off"}, {"appid": "0", "upscale": "off"},
+                   {"appid": "4294967296", "upscale": "off"}, {"appid": "620", "upscale": "custom"},
+                   {"appid": "620", "upscale": ["off"]}, {"appid": "620", "upscale": "off", "framegen": {"on": True}},
+                   {"appid": "620", "framegen": {"mult": 2}}, {"appid": "620", "framegen": {"on": 1}},
+                   {"appid": "620", "framegen": {"on": True, "mult": 5}}, {"appid": "620", "framegen": {"on": True, "target": False}},
+                   {"appid": "620", "framegen": {"on": True, "anti_cheat": True}}):
+        refused({**vela, "change": change})
+    refused({"action": "vela", "watch": "../x"})
+    for _ in range(20):
+        control.handle_session({**vela, "change": {"appid": "620", "upscale": "off"}}, Conn(1000))
+    assert len(json.loads(control.VELA_REQUESTS_PATH.read_text())["changes"]) == control.VELA_REQUESTS_KEPT
+
     # Button remaps are validated, saved, and loaded into InputPlumber as root.
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor"}
     control.armada_buttons.SETTINGS = tmp / "etc/buttons.json"

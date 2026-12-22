@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadModule } from "./helpers/loadModule.ts";
 
-type Reply = { brightness?: number | null; claimed?: boolean; command?: string | null };
+type Reply = { brightness?: number | null; claimed?: boolean; command?: string | null; vela?: unknown };
 
 class FakeElement {
   children: FakeElement[] = [];
@@ -76,21 +76,24 @@ function load({ display, replies = [], store, windows = [] }: { display?: unknow
   };
   const ui = { GamepadButton: { OK: 1, CANCEL: 2 }, Router: { WindowStore: { SteamUIWindows: windows } } };
   const keyboardModule = loadModule("lib/steamKeyboard.ts", { "@decky/ui": ui }, { window });
+  const vela = { loaded: false, asked: [] as unknown[] };
   const module = loadModule("lib/steamBridge.ts", {
+    "./velaBridge": { VelaBridge: class { installed() { return vela.loaded; } update(requests: unknown) { vela.asked.push(requests); } } },
     "./steamKeyboard": keyboardModule,
     "../backend": {
-      steamBridge: async (brightness: number | null, keyboard: boolean) => {
+      steamBridge: async (brightness: number | null, keyboard: boolean, loaded: boolean) => {
+        assert.equal(loaded, vela.loaded);
         sent.push([brightness, keyboard]);
         const next = replies.shift();
         if (next === null) return null;
         const reply = next ?? {};
-        return { brightness: reply.brightness ?? null, keyboard: { claimed: reply.claimed ?? false, command: reply.command ?? null } };
+        return { brightness: reply.brightness ?? null, keyboard: { claimed: reply.claimed ?? false, command: reply.command ?? null }, vela: reply.vela };
       },
     },
   }, { window });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   return {
-    module, sent, settle, finders, windows,
+    module, sent, settle, finders, windows, vela,
     // Idle polls run every third interval.
     tick: async () => { for (let i = 0; i < 3; i++) polls[0]?.(); await settle(); },
     find: () => { const due = [...finders.values()]; finders.clear(); due.forEach((fn) => fn()); },
@@ -123,6 +126,16 @@ test("reports Steam's current brightness before any change", async () => {
   module.registerSteamBridge();
   await tick();
   assert.deepEqual(sent, [[40, false]]);
+});
+
+test("hands the dashboard's Vela requests on", async () => {
+  const requests = { watch: "620", changes: [] };
+  const { module, vela, tick } = load({ replies: [{}, { vela: requests }] });
+  vela.loaded = true;
+  module.registerSteamBridge();
+  await tick();
+  await tick();
+  assert.deepEqual(vela.asked, [undefined, requests]);
 });
 
 test("stops polling on a device without a bottom screen", async () => {

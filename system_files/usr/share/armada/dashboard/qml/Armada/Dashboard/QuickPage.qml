@@ -5,6 +5,11 @@ Page {
     required property QtObject backend
     signal blankRequested()
 
+    readonly property var velaGame: backend.vela.installed && backend.vela.game && backend.gameAppid !== ""
+                                    && backend.vela.game.appid === backend.gameAppid && !backend.vela.game.blocked
+                                    && !backend.vela.game.paused ? backend.vela.game : null
+    readonly property bool generating: velaGame !== null && velaGame.framegen.on && velaGame.framegen.state === "active"
+
     function duration(seconds) {
         const h = Math.floor(seconds / 3600);
         const m = Math.floor(seconds / 60) % 60;
@@ -68,7 +73,7 @@ Page {
                 spacing: Theme.u(8)
                 Repeater {
                     model: [
-                        { k: "FPS", v: page.backend.fps >= 0 ? Math.round(page.backend.fps).toString() : "--" },
+                        { k: page.generating ? "FROM " + page.velaGame.framegen.realFps + " FPS" : "FPS", v: page.backend.fps >= 0 ? Math.round(page.backend.fps).toString() : "--" },
                         { k: "WATTS", v: page.backend.powerDraw.toFixed(1) },
                         { k: "TEMP", v: Theme.temp(page.backend.temperature) }
                     ]
@@ -91,7 +96,8 @@ Page {
 
     Card {
         width: parent.width
-        title: "Quick toggles"
+        // The frame generation row below needs the space.
+        title: page.backend.vela.installed ? "" : "Quick toggles"
 
         Grid {
             id: tiles
@@ -192,6 +198,33 @@ Page {
             from: 0; to: 100
             value: page.backend.volume
             onMoved: v => page.backend.setVolume(v)
+        }
+        Item {
+            objectName: "quick-framegen"
+            visible: page.velaGame !== null && page.velaGame.framegen.ready
+            width: parent.width
+            height: Theme.u(50)
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "frames"
+                width: Theme.u(20)
+                height: width
+                color: Theme.text2
+            }
+            Label {
+                x: Theme.u(30)
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Frame gen"
+                size: 16
+                color: Theme.textBody
+            }
+            FrameGenChoice {
+                x: Theme.u(166)
+                width: parent.width - x
+                anchors.verticalCenter: parent.verticalCenter
+                vela: page.backend.vela
+                appid: page.backend.gameAppid
+            }
         }
         Label {
             visible: text !== ""

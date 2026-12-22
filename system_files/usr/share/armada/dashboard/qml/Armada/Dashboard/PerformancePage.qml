@@ -74,6 +74,8 @@ Page {
         }
     }
 
+    VelaControls { backend: page.backend; appid: page.backend.gameAppid }
+
     Card {
         width: parent.width
         title: "Fan"

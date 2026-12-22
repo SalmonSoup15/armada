@@ -57,6 +57,7 @@ from armada_control.system import (
     set_swipe_gestures_enabled,
 )
 from armada_control.steam_bridge import exchange as exchange_steam_state
+from armada_control.steam_bridge import vela_state as write_vela_state
 from armada_control.tweaks import load_compat_applied, patch_tweaks, save_compat_applied, save_tweaks
 from armada_control.fan_curves import get_state as get_fans_state, save_all as save_fan_curves, save_charging_pwm
 from armada_control.fan_sensors import get_current_temp
@@ -169,8 +170,11 @@ class Plugin:
     async def set_bottom_shell(self, shell):
         return await asyncio.to_thread(set_bottom_shell, shell)
 
-    async def steam_bridge(self, brightness, keyboard):
-        return await asyncio.to_thread(exchange_steam_state, brightness, keyboard)
+    async def steam_bridge(self, brightness, keyboard, vela):
+        return await asyncio.to_thread(exchange_steam_state, brightness, keyboard, vela)
+
+    async def vela_state(self, state):
+        return await asyncio.to_thread(write_vela_state, state)
 
     async def set_bottom_screen_brightness_sync(self, enabled):
         return await asyncio.to_thread(set_bottom_screen_brightness_sync, enabled)

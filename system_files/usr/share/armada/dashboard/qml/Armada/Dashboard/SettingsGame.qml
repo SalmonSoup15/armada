@@ -83,6 +83,8 @@ Column {
         }
     }
 
+    VelaControls { backend: section.backend; appid: section.isGame ? section.scope : "" }
+
     Card {
         width: parent.width
         title: "FEX (x86 emulation)"

@@ -136,22 +136,36 @@ def options(path, env, glob, home):
     }
 
 
-def shortcut_name(home, appid):
-    """The name of a non-Steam game, such as an Epic one, from Steam's binary shortcuts.vdf."""
+def _shortcut(home, appid):
+    """The name and launch options of a non-Steam game, such as an Epic one, from Steam's binary shortcuts.vdf."""
     import glob
     if not str(appid).isdigit() or int(appid) >= 1 << 32:
-        return ""
+        return "", ""
     entry = re.compile(rb"\x02appid\x00" + re.escape(int(appid).to_bytes(4, "little"))
                        + rb"\x01appname\x00([^\x00]*)\x00", re.IGNORECASE)
     for name in glob.glob(os.path.join(home, ".local/share/Steam/userdata/*/config/shortcuts.vdf")):
         try:
             with open(name, "rb") as f:
-                match = entry.search(f.read())
+                data = f.read()
         except OSError:
             continue
+        match = entry.search(data)
         if match:
-            return match.group(1).decode("utf-8", "replace")
-    return ""
+            # The next game's entry starts with its own appid.
+            rest = re.split(rb"\x02appid\x00", data[match.end():], maxsplit=1, flags=re.IGNORECASE)[0]
+            launch = re.search(rb"\x01launchoptions\x00([^\x00]*)\x00", rest, re.IGNORECASE)
+            return tuple(m.group(1).decode("utf-8", "replace") if m else "" for m in (match, launch))
+    return "", ""
+
+
+def shortcut_name(home, appid):
+    return _shortcut(home, appid)[0]
+
+
+def epic_anti_cheat(home, appid):
+    """Whether a non-Steam game is an Epic game with Easy Anti-Cheat, launched by armada-epic-launch."""
+    import armada_epic
+    return armada_epic.uses_eac(_shortcut(home, appid)[1].split(), home)
 
 
 def game_tweaks(path):

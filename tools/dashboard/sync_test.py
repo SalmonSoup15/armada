@@ -110,6 +110,7 @@ def start_session_daemon():
     control.BOTTOM_SHELL_PATH = etc / "bottom-shell"
     control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
     control.STEAM_KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
+    control.VELA_REQUESTS_PATH = ROOT / "run/armada/vela-requests.json"
     control.armada_buttons.SETTINGS = etc / "buttons.json"
     control.armada_buttons.DEFAULT_PROFILE = ROOT / "default.yaml"
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550"}
@@ -185,6 +186,8 @@ def main():
     steam.REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
     steam.supported = lambda: True
     steam.KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
+    steam.VELA_REQUESTS_PATH = ROOT / "run/armada/vela-requests.json"
+    steam.VELA_STATE_PATH = ROOT / "run/armada/vela-state.json"
     steam.exchange(70)
     inputplumber = start_session_daemon()
     steps = [220, 285, 350, 401, 492, 545, 599, 615, 680]
@@ -372,12 +375,11 @@ def main():
     tap(item("corner-bottomRight"))
     tap(item("action-Screenshot"))
     for _ in range(60):
-        if (ROOT / "etc/armada/buttons.json").exists():
+        mapping = backend.property("buttonMapping")
+        mapping = mapping.toVariant() if hasattr(mapping, "toVariant") else mapping
+        if mapping.get("bottomRight") == "Screenshot":
             break
         QTest.qWait(50)
-    QTest.qWait(300)
-    mapping = backend.property("buttonMapping")
-    mapping = mapping.toVariant() if hasattr(mapping, "toVariant") else mapping
     saved = json.loads((ROOT / "etc/armada/buttons.json").read_text())
     check("remapping a corner on screen loads it into InputPlumber", mapping.get("bottomRight") == "Screenshot"
           and saved["bottomRight"] == "Screenshot"
@@ -546,8 +548,72 @@ def main():
     check("switching it off gives Steam its keyboard back", steam_reply(False, lambda k: not k["claimed"]))
     backend.setPref("autoKeyboard", True)
     steam_reply(False, lambda k: k["claimed"])
-    steam.PROC = ROOT / "no-proc"
+    proc, steam.PROC = steam.PROC, ROOT / "no-proc"
     check("a claim ends with its process", not steam.exchange(80, False)["keyboard"]["claimed"])
+
+    # Vela, through the same bridge: only it knows and changes its settings
+    vela = backend.property("vela")
+
+    def vela_asked(want, timeout=3000):
+        waited = 0
+        while waited < timeout:
+            asked = steam.exchange(80, False, True)["vela"]
+            if want(asked):
+                return asked
+            QTest.qWait(50)
+            waited += 50
+        return None
+
+    def vela_says(handled, error=None, **framegen):
+        steam.vela_state({"appid": "252950", "handled": handled, "error": error, "blocked": "", "paused": False, "restart": False,
+                          "framegen": {"on": False, "mult": 2, "target": 0, "cap": 0, "quality": "quality", "ready": True,
+                                       "installed": True, "state": "", "steamLimit": 0, **framegen},
+                          "upscale": {"profile": "off", "builtin": True, "ready": True}})
+
+    def shown():
+        game = vela.property("game")
+        return game.toVariant() if hasattr(game, "toVariant") else game
+
+    def wait_shown(want, timeout=2000):
+        waited = 0
+        while waited < timeout and not (shown() and want(shown())):
+            QTest.qWait(50)
+            waited += 50
+        return bool(shown()) and want(shown())
+
+    steam.PROC = proc
+    game = subprocess.Popen(["sleep", "60"])
+    put("/run/armada/perf-state.json", json.dumps({"override": {"appid": 252950, "pid": game.pid}}))
+    check("no Vela controls before Vela is installed", wait_for(backend, "gameAppid", "252950") and not item("vela-framegen").isVisible())
+    check("Vela is asked about the game on show", vela_asked(lambda v: v["watch"] == "252950"))
+    vela_says(0)
+    check("the dashboard shows Vela's state", wait_shown(lambda g: g["framegen"]["on"] is False) and item("vela-framegen").isVisible())
+    segments = item("vela-framegen")
+    flick = segments.parentItem()
+    while not flick.inherits("QQuickFlickable"):
+        flick = flick.parentItem()
+    point = at(segments, 5.5 / 6)
+    QTest.touchEvent(win, touch).press(0, point).commit()
+    QTest.touchEvent(win, touch).release(0, point).commit()
+    vela_says(0)
+    QTest.qWait(300)
+    check("an older report does not undo a tap", shown()["framegen"]["on"] is True)
+    asked = vela_asked(lambda v: v["changes"])
+    check("a tap reaches Vela as one change", asked and [c.get("framegen") for c in asked["changes"]] == [{"on": True, "target": 60, "cap": 0}], str(asked))
+    check("a change is handed over once", steam.exchange(80, False, True)["vela"]["changes"] == [])
+    seq = asked["changes"][0]["seq"]
+    vela_says(seq, on=True, target=60, state="active", realFps=40, shownFps=60)
+    check("Vela's answer is shown", wait_shown(lambda g: g["framegen"].get("shownFps") == 60))
+    vela.setFramegen("252950", {"mult": 4, "target": 0})
+    seq = vela_asked(lambda v: v["changes"])["changes"][0]["seq"]
+    vela_says(seq, {"seq": seq, "message": "refused"}, on=True, target=60)
+    check("a refused change goes back and says why", wait_shown(lambda g: g["framegen"]["target"] == 60) and wait_for(vela, "error", "refused"))
+    vela_says(seq, on=True, mult=3)
+    check("follows a change made in Vela's panel", wait_shown(lambda g: g["framegen"]["mult"] == 3))
+    win.setProperty("currentIndex", 2)
+    check("Vela is left alone when its controls are hidden", vela_asked(lambda v: v["watch"] is None))
+    game.kill()
+    game.wait()
 
     win.setProperty("blanked", True)
     QTest.qWait(300)

@@ -2,7 +2,8 @@
 
 Steam owns the top screen's brightness slider and knows when a text field wants
 a keyboard, so the dashboard reads both from here and asks the frontend to act
-through Steam itself.
+through Steam itself. Vela, when installed, is changed the same way: only the
+frontend can call another plugin and set a game's launch options.
 """
 import json
 import os
@@ -12,6 +13,8 @@ from pathlib import Path
 STATE_PATH = Path("/run/armada/steam-state.json")
 REQUESTS_PATH = Path("/run/armada/steam-requests.json")
 KEYBOARD_PATH = Path("/run/armada/steam-keyboard.json")
+VELA_REQUESTS_PATH = Path("/run/armada/vela-requests.json")
+VELA_STATE_PATH = Path("/run/armada/vela-state.json")
 PROC = Path("/proc")
 
 _state = {}
@@ -31,15 +34,15 @@ def supported():
     return _supported
 
 
-def _write_state(state):
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{STATE_PATH.name}.", dir=STATE_PATH.parent)
+def _write_state(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(state, f)
             f.write("\n")
         os.chmod(tmp, 0o644)
-        os.replace(tmp, STATE_PATH)
+        os.replace(tmp, path)
     finally:
         try:
             os.unlink(tmp)
@@ -64,8 +67,30 @@ def _is_new(name, seq):
     return fresh
 
 
-def exchange(brightness, keyboard=False):
-    """Record Steam's brightness (0-100) and whether it wants a keyboard; return the dashboard's requests.
+def _alive(pid):
+    return type(pid) is int and (PROC / str(pid)).exists()
+
+
+def _vela_requests():
+    """The game whose Vela settings the dashboard shows, and its changes not handed out yet."""
+    request = _read(VELA_REQUESTS_PATH)
+    changes = [c for c in request.get("changes") or [] if isinstance(c, dict) and type(c.get("seq")) is int]
+    last = max((c["seq"] for c in changes), default=0)
+    handled = _handled.get("vela", last)
+    _handled["vela"] = max(handled, last)
+    return {"watch": request.get("watch") if _alive(request.get("pid")) else None,
+            "changes": [c for c in changes if c["seq"] > handled]}
+
+
+def vela_state(state):
+    if not isinstance(state, dict):
+        raise ValueError("invalid Vela state")
+    _write_state(VELA_STATE_PATH, state)
+
+
+def exchange(brightness, keyboard=False, vela=False):
+    """Record Steam's brightness (0-100), whether it wants a keyboard and whether Vela is loaded; return
+    the dashboard's requests.
 
     None means the device has no bottom screen, so there is nothing to bridge.
     """
@@ -74,8 +99,9 @@ def exchange(brightness, keyboard=False):
     if isinstance(brightness, (int, float)) and not isinstance(brightness, bool):
         _state["brightness"] = max(0, min(100, round(brightness)))
     _state["keyboard"] = keyboard is True
+    _state["vela"] = vela is True
     if _state != _written["state"]:
-        _write_state(_state)
+        _write_state(STATE_PATH, _state)
         _written["state"] = dict(_state)
 
     reply = {"brightness": None, "keyboard": {"claimed": False, "command": None}}
@@ -84,10 +110,9 @@ def exchange(brightness, keyboard=False):
     if _is_new("brightness", request.get("seq")) and type(value) is int and 0 <= value <= 100:
         reply["brightness"] = value
     request = _read(KEYBOARD_PATH)
-    pid = request.get("pid")
-    reply["keyboard"]["claimed"] = (request.get("claimed") is True and type(pid) is int
-                                    and (PROC / str(pid)).exists())
+    reply["keyboard"]["claimed"] = request.get("claimed") is True and _alive(request.get("pid"))
     if _is_new("keyboard", request.get("seq")):
         command = request.get("command")
         reply["keyboard"]["command"] = command if command in ("enter", "close") else None
+    reply["vela"] = _vela_requests()
     return reply

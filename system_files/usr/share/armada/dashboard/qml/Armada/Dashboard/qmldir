@@ -45,3 +45,6 @@ SteamButton 1.0 SteamButton.qml
 Sheet 1.0 Sheet.qml
 CpuHelp 1.0 CpuHelp.qml
 EnvEditor 1.0 EnvEditor.qml
+VelaLink 1.0 VelaLink.qml
+VelaControls 1.0 VelaControls.qml
+FrameGenChoice 1.0 FrameGenChoice.qml

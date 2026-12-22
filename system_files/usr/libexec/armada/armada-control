@@ -63,6 +63,16 @@ BOTTOM_SHELLS = ("dashboard", "plasma")
 STEAM_REQUESTS_PATH = Path("/run/armada/steam-requests.json")
 STEAM_KEYBOARD_PATH = Path("/run/armada/steam-keyboard.json")
 STEAM_KEYBOARD_COMMANDS = ("enter", "close")
+VELA_REQUESTS_PATH = Path("/run/armada/vela-requests.json")
+VELA_REQUESTS_KEPT = 16
+VELA_UPSCALE = ("off", "light", "balanced", "sharpest")
+VELA_FRAMEGEN = {
+    "on": (True, False),
+    "mult": ("auto", 2, 3, 4),
+    "target": (0, 60, 90, 120, 144),
+    "cap": (0, 30, 36, 40, 45, 60),
+    "quality": ("fast", "quality", "ultra"),
+}
 INPUTPLUMBER = "org.shadowblip.InputPlumber"
 COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
 INPUTPLUMBER_MANAGER = "/org/shadowblip/InputPlumber/Manager"
@@ -1186,6 +1196,48 @@ def action_steam_keyboard(request, pid):
     return {"claimed": claimed}
 
 
+def _steam_appid(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", value) or int(value) >= 1 << 32:
+        raise ValueError("invalid appid")
+    return value
+
+
+def _vela_change(change):
+    if not isinstance(change, dict):
+        raise ValueError("invalid Vela change")
+    appid = _steam_appid(change.get("appid"))
+    if set(change) == {"appid", "upscale"} and isinstance(change["upscale"], str) and change["upscale"] in VELA_UPSCALE:
+        return {"appid": appid, "upscale": change["upscale"]}
+    framegen = change.get("framegen")
+    if set(change) != {"appid", "framegen"} or not isinstance(framegen, dict) or "on" not in framegen:
+        raise ValueError("invalid Vela change")
+    for key, value in framegen.items():
+        # 1 == True, so the type has to match as well.
+        if not any(type(value) is type(choice) and value == choice for choice in VELA_FRAMEGEN.get(key, ())):
+            raise ValueError(f"invalid Vela {key}")
+    return {"appid": appid, "framegen": framegen}
+
+
+def action_vela(request, pid):
+    watch = request.get("watch")
+    if watch is not None:
+        _steam_appid(watch)
+    change = request.get("change")
+    if change is not None:
+        change = _vela_change(change)
+    try:
+        previous = json.loads(VELA_REQUESTS_PATH.read_text(encoding="utf-8"))["changes"]
+    except (OSError, ValueError, KeyError):
+        previous = []
+    seq = None
+    if change is not None:
+        seq = max(time.time_ns() // 1_000_000, previous[-1]["seq"] + 1 if previous else 0)
+        previous = [*previous, {"seq": seq, **change}][-VELA_REQUESTS_KEPT:]
+    # Watching lasts only as long as the process that asked for it.
+    atomic_write(VELA_REQUESTS_PATH, json.dumps({"pid": pid, "watch": watch, "changes": previous}) + "\n")
+    return {"seq": seq}
+
+
 def busctl(*args, check=True):
     return subprocess.run(["/usr/bin/busctl", "--system", *args], capture_output=True, text=True,
                           timeout=5, check=check).stdout
@@ -1752,6 +1804,8 @@ def handle_session(request, conn):
         return PERF.reapply()
     if action == "steam_keyboard":
         return action_steam_keyboard(request, pid)
+    if action == "vela":
+        return action_vela(request, pid)
     # Settings the bottom-screen dashboard changes; each validates its payload.
     handler = SESSION_SETTINGS.get(action)
     if handler is not None:

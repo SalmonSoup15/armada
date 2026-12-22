@@ -139,6 +139,8 @@ QtObject {
     }
     function steamKeyboardCommand(command) { session("steam_keyboard", { claimed: keyboardClaim, command: command }) }
 
+    property QtObject vela: VelaLink { backend: backend }
+
     function session(action, payload, tag) {
         bridge.sessionCall(action, payload || {}, tag || action);
     }
@@ -317,6 +319,7 @@ QtObject {
         if (brightnessAvailable)
             brightness = state.brightness;
         steamKeyboard = state.keyboard === true;
+        vela.installed = state.vela === true;
     }
     property Throttle brightnessWrites: Throttle {
         onFire: value => backend.session("request_steam_brightness", { brightness: value })
@@ -646,6 +649,7 @@ QtObject {
             else if (path === backend.bottomBrightnessFile || path === backend.brightnessSyncFile) backend.loadBottomBrightness();
             else if (path === backend.perfState) backend.loadGame();
             else if (path === backend.steamState) backend.loadSteamState();
+            else if (path === backend.vela.stateFile) backend.vela.load();
             else if (path === backend.bottomShellFile) backend.loadBottomShell();
             else if (path === backend.buttonsFile) backend.loadButtons();
             else if (path === backend.tweaksFile) backend.loadTweaks();
@@ -653,6 +657,10 @@ QtObject {
             else if (backend.systemFiles.indexOf(path) >= 0) backend.loadSystem();
         }
         function onSessionDone(tag, ok, result) {
+            if (tag === "vela-change") {
+                backend.vela.sent(ok, result);
+                return;
+            }
             if (!ok) {
                 console.warn("armada-dashboard: " + tag + " failed: " + result);
                 if (tag === "buttons-set") backend.loadButtons();
@@ -744,7 +752,7 @@ QtObject {
         loadBluetooth();
         loadAudio();
 
-        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, brightnessSyncFile, perfState, steamState,
+        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, brightnessSyncFile, perfState, steamState, vela.stateFile,
                          bottomShellFile, buttonsFile, tweaksFile, overclockFile].concat(systemFiles))
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);

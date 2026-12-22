@@ -512,6 +512,10 @@ class Bridge(QObject):
     def shortcutName(self, appid):
         return options.shortcut_name(self.home(), appid)
 
+    @Slot(str, result=bool)
+    def epicAntiCheat(self, appid):
+        return options.epic_anti_cheat(self.home(), appid)
+
     @Slot(result="QVariantMap")
     def gameTweaks(self):
         try:

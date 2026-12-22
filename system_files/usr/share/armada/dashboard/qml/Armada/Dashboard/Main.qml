@@ -23,6 +23,13 @@ Window {
     Binding { target: Theme; property: "clock24"; value: win.backend.clock24 }
     Binding { target: win.backend; property: "asleep"; value: win.blanked }
     Binding { target: win.backend; property: "audioShown"; value: win.currentIndex === 0 }
+    // Vela is asked only about a game whose controls are on show.
+    Binding {
+        target: win.backend.vela
+        property: "watch"
+        value: win.blanked ? "" : win.currentIndex <= 1 ? win.backend.gameAppid
+             : win.currentIndex === 4 ? settingsPage.gameShown : ""
+    }
 
     Timer {
         id: idle
@@ -224,7 +231,7 @@ Window {
         PerformancePage { anchors.fill: parent; pageIndex: 1; currentIndex: win.currentIndex; backend: win.backend }
         LightingPage { anchors.fill: parent; pageIndex: 2; currentIndex: win.currentIndex; backend: win.backend }
         MonitorPage { anchors.fill: parent; pageIndex: 3; currentIndex: win.currentIndex; backend: win.backend }
-        SettingsPage { anchors.fill: parent; pageIndex: 4; currentIndex: win.currentIndex; backend: win.backend }
+        SettingsPage { id: settingsPage; anchors.fill: parent; pageIndex: 4; currentIndex: win.currentIndex; backend: win.backend }
         KeyboardPage {
             id: keyboardPage
             objectName: "keyboard-page"

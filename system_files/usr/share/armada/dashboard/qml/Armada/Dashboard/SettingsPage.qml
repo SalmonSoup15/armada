@@ -6,6 +6,7 @@ Page {
     required property QtObject backend
     property string corner: ""
     property string category: "game"
+    readonly property string gameShown: category === "game" && gameSection.isGame ? gameSection.scope : ""
 
     readonly property var categories: [
         { id: "game", label: "Games", icon: "library" },
@@ -44,7 +45,7 @@ Page {
         elide: Text.ElideNone
     }
 
-    SettingsGame { visible: page.category === "game"; backend: page.backend }
+    SettingsGame { id: gameSection; visible: page.category === "game"; backend: page.backend }
     SettingsProfiles { visible: page.category === "profiles"; backend: page.backend }
     SettingsController { visible: page.category === "controller"; backend: page.backend }
     SettingsSystem { visible: page.category === "system"; backend: page.backend }
