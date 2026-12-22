@@ -360,7 +360,7 @@ export const en = {
   "settings.sleepLogsDescription": "Helps diagnose native sleep problems.",
   "options.overclock": "Overclocked",
   "overclock.title": "Overclock Tuning",
-  "overclock.description": "Finds the fastest GPU clock this chip runs without errors, and whether its CPU boost clocks hold, then saves them in the Overclocked profile. Takes 10 to 15 minutes with the fan at full speed.",
+  "overclock.description": "Finds the fastest GPU clock this chip runs without errors, and whether its CPU boost clocks hold, then saves them in the Overclocked profile. Takes 15 to 25 minutes with the fan at full speed.",
   "overclock.statusIdle": "Not tuned yet",
   "overclock.statusRunning": "Tuning",
   "overclock.statusPassed": "Tuned for this chip",

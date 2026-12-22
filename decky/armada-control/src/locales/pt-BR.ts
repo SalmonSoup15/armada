@@ -362,7 +362,7 @@ export const ptBR = {
   "settings.sleepLogsDescription": "Ajuda a diagnosticar problemas de suspensão nativa.",
   "options.overclock": "Overclock",
   "overclock.title": "Ajuste de overclock",
-  "overclock.description": "Encontra o clock de GPU mais alto que este chip roda sem erros e verifica se o boost da CPU é estável, e salva tudo no perfil Overclock. Leva de 10 a 15 minutos com a ventoinha no máximo.",
+  "overclock.description": "Encontra o clock de GPU mais alto que este chip roda sem erros e verifica se o boost da CPU é estável, e salva tudo no perfil Overclock. Leva de 15 a 25 minutos com a ventoinha no máximo.",
   "overclock.statusIdle": "Ainda não ajustado",
   "overclock.statusRunning": "Ajustando",
   "overclock.statusPassed": "Ajustado para este chip",

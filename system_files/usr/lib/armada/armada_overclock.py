@@ -28,10 +28,19 @@ CONFIRM_SECONDS = 180
 COOL_START_C = 65
 COOL_BETWEEN_C = 70
 COOL_WAIT_SECONDS = 90
-HOT_LIMIT_C = 95
+# The kernel slows the GPU at its passive trip and shuts down at 110 C.
+HOT_LIMIT_C = 105
+# Qualcomm's Android trip for this GPU; mainline starts throttling 10 C sooner.
+GPU_TRIP_STOCK = 85000
+GPU_TRIP_OVERCLOCK = 95000
 MIN_BATTERY = 40
 # A step is only trusted if the GPU actually ran at it for most of the test.
 MIN_TIME_AT_CLOCK = 0.8
+# A step too hot to hold is tested in bursts with cooling between them, until
+# it has spent this share of the test at its clock.
+MIN_BURST_TIME = 0.5
+MAX_BURSTS = 5
+THROTTLED_SECONDS = 10
 
 # GPU faults and resets as the msm driver reports them. Its display messages
 # (DPU, DSI, DP) share the driver name, so they are not matched.
@@ -150,6 +159,12 @@ def recover(state_path=None, lock=None, armed=None, boot_id=None):
                     step.update(result="fail", detail=detail)
         elif testing.get("kind") == "cpu-boost":
             state["cpuBoost"].update(result="fail")
+        elif testing.get("kind") == "confirm":
+            # Without this the next run would reach the same check and hang again.
+            step = next((step for step in state["gpu"] if step["mhz"] == testing.get("mhz")), None)
+            (step or state["cpuBoost"]).update(result="fail")
+            if step:
+                step["detail"] = detail
         state.update(testing=None, status="interrupted", phase="", finishedAt=int(time.time()),
                      message=f"Stopped by a hang or restart while testing {describe(testing)}. "
                              "Run tuning again to continue from the last step that passed.")
@@ -190,6 +205,21 @@ def gpu_steps_above(freqs, stock_hz):
     return [freq for freq in sorted(freqs) if freq > stock_hz]
 
 
+def set_gpu_trips(raised, sys_root=SYS):
+    """Moves the GPU's throttling point between mainline's 85 C and Qualcomm's 95 C."""
+    old, new = (GPU_TRIP_STOCK, GPU_TRIP_OVERCLOCK) if raised else (GPU_TRIP_OVERCLOCK, GPU_TRIP_STOCK)
+    for zone in (Path(sys_root) / "class/thermal").glob("thermal_zone*"):
+        if not read_text(zone / "type").startswith("gpuss"):
+            continue
+        for trip in zone.glob("trip_point_*_temp"):
+            kind = trip.with_name(trip.name.removesuffix("temp") + "type")
+            if read_text(kind) == "passive" and read_text(trip) == str(old):
+                try:
+                    trip.write_text(str(new))
+                except OSError:
+                    pass
+
+
 # ---------------------------------------------------------------- tuner
 
 class Refused(Exception):
@@ -222,6 +252,7 @@ class Tuner:
         }
         self.cancelled = False
         self.child = None
+        self.blame = ""
         self.state = load_state(self.state_path)
 
     # -- hardware
@@ -257,6 +288,19 @@ class Tuner:
         path = self.cpufreq() / "boost"
         if path.exists():
             path.write_text("1" if on else "0")
+
+    def open_cpu(self):
+        """Lifts the active profile's CPU caps, so the load runs at the clocks being tested."""
+        for policy in self.cpufreq().glob("policy*"):
+            freqs = read_text(policy / "scaling_available_frequencies").split()
+            if read_text(self.cpufreq() / "boost") == "1":
+                freqs += read_text(policy / "scaling_boost_frequencies").split()
+            try:
+                (policy / "scaling_governor").write_text("performance")
+                if freqs:
+                    (policy / "scaling_max_freq").write_text(str(max(map(int, freqs))))
+            except (OSError, ValueError):
+                pass
 
     def temperature(self):
         hottest = 0
@@ -315,9 +359,14 @@ class Tuner:
                 self.sleep(1)
                 if not on_tick():
                     self.child.terminate()
-                    self.child.wait(timeout=30)
-                    return -1
-            self.child.communicate(timeout=10)
+                    break
+            out, _ = self.child.communicate(timeout=30)
+            try:
+                parts = json.loads(out)
+            except ValueError:
+                parts = {}
+            failed = [part for part in ("gpu", "cpu") if parts.get(part, {}).get("status") in ("mismatch", "hung")]
+            self.blame = failed[0] if failed else ""
             return self.child.returncode
         finally:
             self.child = None
@@ -331,39 +380,45 @@ class Tuner:
         return [line for line in out.splitlines() if GPU_FAULT.search(line)]
 
     def test(self, mode, seconds, gpu=None, hz=0):
-        """Returns (result, detail): pass, fail, hot (stopped by temperature) or unavailable."""
+        """Returns (result, detail): pass, fail, hot (never held the clock long enough) or unavailable."""
         started = self.clock()
-        samples = [0, 0]
-        hot = [False]
+        at_clock = 0
+        for burst in range(MAX_BURSTS):
+            if burst:
+                self.cool_down(COOL_BETWEEN_C)
+            samples = held = slow = 0
+            stopped = False
 
-        def tick():
+            def tick():
+                nonlocal samples, held, slow, stopped
+                samples += 1
+                if gpu is not None:
+                    fast = self.gpu_clock(gpu) >= hz
+                    held += fast
+                    slow = 0 if fast else slow + 1
+                stopped = self.cancelled or self.temperature() >= HOT_LIMIT_C or slow >= THROTTLED_SECONDS
+                return not stopped
+
+            self.blame = ""
+            status = self.runner(mode, seconds, tick)
             if self.cancelled:
-                return False
-            if self.temperature() >= HOT_LIMIT_C:
-                hot[0] = True
-                return False
-            if gpu is not None:
-                samples[0] += 1
-                samples[1] += self.gpu_clock(gpu) >= hz
-            return True
-
-        status = self.runner(mode, seconds, tick)
-        if self.cancelled:
-            raise Cancelled()
-        faults = self.kernel_log(started)
-        if faults:
-            return "fail", "the GPU driver reported a fault: " + faults[0][:120]
-        if hot[0]:
-            return "hot", f"stopped at {HOT_LIMIT_C} C"
-        if status == 2:
-            return "unavailable", "the load test could not run"
-        if status in (1, 3):
-            return "fail", "wrong results" if status == 1 else "the GPU stopped responding"
-        if status != 0:
-            return "fail", f"the load test exited with {status}"
-        if gpu is not None and samples[0] and samples[1] / samples[0] < MIN_TIME_AT_CLOCK:
-            return "hot", "the GPU was held below this clock by thermal limits"
-        return "pass", ""
+                raise Cancelled()
+            faults = self.kernel_log(started)
+            if faults:
+                self.blame = "gpu"
+                return "fail", "the GPU driver reported a fault: " + faults[0][:120]
+            if status == 2:
+                return "unavailable", "the load test could not run"
+            if status in (1, 3):
+                return "fail", "wrong results" if status == 1 else "the GPU stopped responding"
+            if status != 0 and not stopped:
+                return "fail", f"the load test exited with {status}"
+            at_clock += held if gpu is not None else samples
+            if not stopped and (gpu is None or not samples or held / samples >= MIN_TIME_AT_CLOCK):
+                return "pass", ""
+            if at_clock >= seconds * MIN_BURST_TIME:
+                return "pass", "tested in bursts; heat limits how long it holds"
+        return "hot", "too hot to hold this clock long enough to test it"
 
     def cool_down(self, limit):
         waited = 0
@@ -416,13 +471,16 @@ class Tuner:
         gpu, freqs, stock = self.preflight()
         atomic_write(self.lock, f"{os.getpid()}\n")
         steps = gpu_steps_above(freqs, stock)
+        boost_failed = self.state["cpuBoost"].get("result") == "fail"
         known = {step["mhz"]: step for step in self.state.get("gpu", []) if step.get("result") == "fail"}
         self.state = default_state() | {"fallbackAt": self.state.get("fallbackAt", 0)}
         self.save(status="running", phase="stock", startedAt=int(self.clock()),
                   stockGpuMhz=stock // 1_000_000, message="Checking stock clocks",
                   gpu=[{"mhz": hz // 1_000_000, "result": "untested", "detail": ""} for hz in steps],
-                  cpuBoost={"available": self.boost_available(), "result": "untested"})
+                  cpuBoost={"available": self.boost_available(), "result": "fail" if boost_failed else "untested"})
         try:
+            set_gpu_trips(True, self.sys)
+            self.open_cpu()
             best = self.search(gpu, freqs, stock, steps, known)
             if best is None:
                 return self.state
@@ -449,6 +507,7 @@ class Tuner:
                 self.set_boost(False)
             except OSError:
                 pass
+            set_gpu_trips(False, self.sys)
             self.lock.unlink(missing_ok=True)
             self.reload()
         return self.state
@@ -500,12 +559,13 @@ class Tuner:
         self.save()
 
     def tune_boost(self):
-        if not self.state["cpuBoost"]["available"]:
+        if not self.state["cpuBoost"]["available"] or self.state["cpuBoost"]["result"] == "fail":
             return False
         self.cool_down(COOL_BETWEEN_C)
         self.save(phase="cpu", message="Testing CPU boost")
         self.journal({"kind": "cpu-boost"})
         self.set_boost(True)
+        self.open_cpu()
         result, detail = self.test("cpu", self.timings["cpu"])
         self.journal(None)
         passed = result == "pass"
@@ -523,13 +583,14 @@ class Tuner:
             self.journal({"kind": "confirm", "mhz": mhz})
             self.pin_gpu(gpu, freqs, best)
             self.set_boost(boost)
+            self.open_cpu()
             result, detail = self.test("both", self.timings["confirm"], gpu, best)
             self.journal(None)
             if result == "pass":
                 return best, boost
             if result == "unavailable":
                 raise RuntimeError(detail)
-            if best > stock:
+            if best > stock and not (boost and self.blame == "cpu"):
                 index = steps.index(best)
                 if result == "fail":
                     self.state["gpu"][index].update(result="fail", detail=f"failed under full load: {detail}")

@@ -58,7 +58,7 @@ Column {
             width: parent.width
             text: tuning.running ? tuning.oc.message
                 : tuning.oc.status === "idle" || !tuning.oc.message
-                    ? "Finds the fastest GPU clock this chip runs without errors, and whether the CPU's boost clocks hold. It takes 10 to 15 minutes with the fan at full speed. The result replaces the Overclocked profile's clocks."
+                    ? "Finds the fastest GPU clock this chip runs without errors, and whether the CPU's boost clocks hold. It takes 15 to 25 minutes with the fan at full speed. The result replaces the Overclocked profile's clocks."
                     : tuning.oc.message
             size: 13
             color: Theme.text2
@@ -97,7 +97,7 @@ Column {
                         anchors.bottomMargin: Theme.u(6)
                         height: (ladder.height - Theme.u(34)) * (0.35 + 0.65 * Math.max(0, parent.modelData.mhz - tuning.stock * 0.9)
                                                                 / Math.max(1, ladder.topMhz - tuning.stock * 0.9))
-                        radius: Theme.u(4)
+                        radius: Theme.radius
                         color: parent.tone
                         opacity: parent.modelData.result === "untested" && !parent.active ? 0.55 : 1
                         Behavior on color { ColorAnimation { duration: Theme.durPage } }

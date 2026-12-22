@@ -8,6 +8,7 @@
 #include <inttypes.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -31,6 +32,8 @@ enum { PASS = 0, MISMATCH = 1, UNAVAILABLE = 2, HUNG = 3 };
 #define SEEDS 4u
 // Workgroups replayed on the CPU for each seed; the rest are compared run to run.
 #define CHECKED_GROUPS 8u
+// One pass runs while the previous one is checked, so the GPU never idles.
+#define SLOTS 2u
 #define FENCE_TIMEOUT_NS 8000000000ull
 
 static double now_seconds(void)
@@ -77,6 +80,13 @@ struct result {
 };
 
 static atomic_bool stop_requested;
+
+// Stopping early still reports what was checked so far.
+static void on_term(int sig)
+{
+    (void)sig;
+    atomic_store(&stop_requested, true);
+}
 
 // ---------------------------------------------------------------- CPU
 
@@ -156,18 +166,18 @@ struct gpu {
     VkDevice device;
     VkQueue queue;
     uint32_t queue_family;
-    VkBuffer input, output;
-    VkDeviceMemory input_memory, output_memory;
-    uint32_t *input_map, *output_map;
+    VkBuffer input, output[SLOTS];
+    VkDeviceMemory input_memory, output_memory[SLOTS];
+    uint32_t *input_map, *output_map[SLOTS];
     VkDescriptorSetLayout set_layout;
     VkDescriptorPool pool;
-    VkDescriptorSet set;
+    VkDescriptorSet set[SLOTS];
     VkPipelineLayout layout;
     VkShaderModule shader;
     VkPipeline pipeline;
     VkCommandPool commands;
-    VkCommandBuffer cmd;
-    VkFence fence;
+    VkCommandBuffer cmd[SLOTS];
+    VkFence fence[SLOTS];
     char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 };
 
@@ -193,8 +203,11 @@ static bool make_buffer(struct gpu *g, VkDeviceSize size, VkBuffer *buffer, VkDe
         return false;
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(g->device, *buffer, &req);
-    int type = find_memory(g, req.memoryTypeBits,
-                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    // Comparing results from uncached memory is slower than computing them.
+    int type = find_memory(g, req.memoryTypeBits, want | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (type < 0)
+        type = find_memory(g, req.memoryTypeBits, want);
     if (type < 0)
         return false;
     VkMemoryAllocateInfo alloc = {
@@ -282,7 +295,8 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
 
     VkDeviceSize output_size = (VkDeviceSize)SEEDS * INVOCATIONS * 2 * sizeof(uint32_t);
     if (!make_buffer(g, INPUT_WORDS * sizeof(uint32_t), &g->input, &g->input_memory, &g->input_map) ||
-        !make_buffer(g, output_size, &g->output, &g->output_memory, &g->output_map)) {
+        !make_buffer(g, output_size, &g->output[0], &g->output_memory[0], &g->output_map[0]) ||
+        !make_buffer(g, output_size, &g->output[1], &g->output_memory[1], &g->output_map[1])) {
         snprintf(reason, reason_size, "could not allocate GPU memory");
         return false;
     }
@@ -302,10 +316,10 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
         .pBindings = bindings,
     };
     VkPushConstantRange push = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 4 * sizeof(uint32_t) };
-    VkDescriptorPoolSize pool_size = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 };
+    VkDescriptorPoolSize pool_size = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * SLOTS };
     VkDescriptorPoolCreateInfo pool_info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 1,
+        .maxSets = SLOTS,
         .poolSizeCount = 1,
         .pPoolSizes = &pool_size,
     };
@@ -314,31 +328,34 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
         snprintf(reason, reason_size, "could not create descriptors");
         return false;
     }
+    VkDescriptorSetLayout set_layouts[SLOTS] = { g->set_layout, g->set_layout };
     VkDescriptorSetAllocateInfo set_alloc = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool = g->pool,
-        .descriptorSetCount = 1,
-        .pSetLayouts = &g->set_layout,
+        .descriptorSetCount = SLOTS,
+        .pSetLayouts = set_layouts,
     };
-    if (vkAllocateDescriptorSets(g->device, &set_alloc, &g->set) != VK_SUCCESS) {
+    if (vkAllocateDescriptorSets(g->device, &set_alloc, g->set) != VK_SUCCESS) {
         snprintf(reason, reason_size, "could not allocate descriptors");
         return false;
     }
-    VkDescriptorBufferInfo buffers[2] = {
-        { g->input, 0, VK_WHOLE_SIZE },
-        { g->output, 0, VK_WHOLE_SIZE },
-    };
-    VkWriteDescriptorSet writes[2];
-    for (int i = 0; i < 2; i++)
-        writes[i] = (VkWriteDescriptorSet){
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = g->set,
-            .dstBinding = (uint32_t)i,
-            .descriptorCount = 1,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .pBufferInfo = &buffers[i],
+    for (uint32_t slot = 0; slot < SLOTS; slot++) {
+        VkDescriptorBufferInfo buffers[2] = {
+            { g->input, 0, VK_WHOLE_SIZE },
+            { g->output[slot], 0, VK_WHOLE_SIZE },
         };
-    vkUpdateDescriptorSets(g->device, 2, writes, 0, NULL);
+        VkWriteDescriptorSet writes[2];
+        for (int i = 0; i < 2; i++)
+            writes[i] = (VkWriteDescriptorSet){
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = g->set[slot],
+                .dstBinding = (uint32_t)i,
+                .descriptorCount = 1,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .pBufferInfo = &buffers[i],
+            };
+        vkUpdateDescriptorSets(g->device, 2, writes, 0, NULL);
+    }
 
     VkPipelineLayoutCreateInfo layout_info = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -379,7 +396,7 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
     VkCommandBufferAllocateInfo cmd_alloc = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1,
+        .commandBufferCount = SLOTS,
     };
     VkFenceCreateInfo fence_info = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
     if (vkCreateCommandPool(g->device, &pool_create, NULL, &g->commands) != VK_SUCCESS) {
@@ -387,39 +404,43 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
         return false;
     }
     cmd_alloc.commandPool = g->commands;
-    if (vkAllocateCommandBuffers(g->device, &cmd_alloc, &g->cmd) != VK_SUCCESS ||
-        vkCreateFence(g->device, &fence_info, NULL, &g->fence) != VK_SUCCESS) {
+    if (vkAllocateCommandBuffers(g->device, &cmd_alloc, g->cmd) != VK_SUCCESS ||
+        vkCreateFence(g->device, &fence_info, NULL, &g->fence[0]) != VK_SUCCESS ||
+        vkCreateFence(g->device, &fence_info, NULL, &g->fence[1]) != VK_SUCCESS) {
         snprintf(reason, reason_size, "could not create commands");
         return false;
     }
 
     VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-    vkBeginCommandBuffer(g->cmd, &begin);
-    vkCmdBindPipeline(g->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->pipeline);
-    for (uint32_t s = 0; s < SEEDS; s++) {
-        uint32_t params[4] = { seeds[s], ROUNDS, INPUT_WORDS - 1, s * INVOCATIONS };
-        vkCmdPushConstants(g->cmd, g->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), params);
-        vkCmdBindDescriptorSets(g->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &g->set, 0, NULL);
-        vkCmdDispatch(g->cmd, GROUPS, 1, 1);
+    for (uint32_t slot = 0; slot < SLOTS; slot++) {
+        VkCommandBuffer cmd = g->cmd[slot];
+        vkBeginCommandBuffer(cmd, &begin);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &g->set[slot], 0, NULL);
+        for (uint32_t s = 0; s < SEEDS; s++) {
+            uint32_t params[4] = { seeds[s], ROUNDS, INPUT_WORDS - 1, s * INVOCATIONS };
+            vkCmdPushConstants(cmd, g->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), params);
+            vkCmdDispatch(cmd, GROUPS, 1, 1);
+        }
+        vkEndCommandBuffer(cmd);
     }
-    vkEndCommandBuffer(g->cmd);
     return true;
 }
 
-static int gpu_submit(struct gpu *g)
+static int gpu_submit(struct gpu *g, uint32_t slot)
 {
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1,
-        .pCommandBuffers = &g->cmd,
+        .pCommandBuffers = &g->cmd[slot],
     };
-    vkResetFences(g->device, 1, &g->fence);
-    VkResult r = vkQueueSubmit(g->queue, 1, &submit, g->fence);
-    if (r == VK_SUCCESS)
-        r = vkWaitForFences(g->device, 1, &g->fence, VK_TRUE, FENCE_TIMEOUT_NS);
-    if (r == VK_SUCCESS)
-        return PASS;
-    return HUNG;
+    vkResetFences(g->device, 1, &g->fence[slot]);
+    return vkQueueSubmit(g->queue, 1, &submit, g->fence[slot]) == VK_SUCCESS ? PASS : HUNG;
+}
+
+static int gpu_wait(struct gpu *g, uint32_t slot)
+{
+    return vkWaitForFences(g->device, 1, &g->fence[slot], VK_TRUE, FENCE_TIMEOUT_NS) == VK_SUCCESS ? PASS : HUNG;
 }
 
 static void gpu_run(double seconds, struct result *res)
@@ -438,12 +459,12 @@ static void gpu_run(double seconds, struct result *res)
         snprintf(res->reason, sizeof(res->reason), "out of memory");
         return;
     }
-    if (gpu_submit(&g) != PASS) {
+    if (gpu_submit(&g, 0) != PASS || gpu_wait(&g, 0) != PASS) {
         res->status = HUNG;
         snprintf(res->reason, sizeof(res->reason), "GPU did not finish the first pass");
         return;
     }
-    memcpy(gold, g.output_map, words * sizeof(uint32_t));
+    memcpy(gold, g.output_map[0], words * sizeof(uint32_t));
 #ifdef ARMADA_STRESS_FAULT_FIRST
     gold[(size_t)(509u % GROUPS) * LANES * 2] ^= 1u;
 #endif
@@ -466,25 +487,40 @@ static void gpu_run(double seconds, struct result *res)
         return;
     }
     double end = now_seconds() + seconds;
-    while (now_seconds() < end && !atomic_load(&stop_requested)) {
-        memset(g.output_map, 0, words * sizeof(uint32_t));
-        if (gpu_submit(&g) != PASS) {
-            res->status = HUNG;
-            snprintf(res->reason, sizeof(res->reason), "GPU hung or was lost after %" PRIu64 " passes", res->rounds);
-            return;
-        }
-        res->rounds++;
+    bool queued[SLOTS] = { false };
+    for (uint32_t slot = 0;; slot = (slot + 1) % SLOTS) {
+        if (queued[slot]) {
+            if (gpu_wait(&g, slot) != PASS) {
+                res->status = HUNG;
+                snprintf(res->reason, sizeof(res->reason), "GPU hung or was lost after %" PRIu64 " passes", res->rounds);
+                return;
+            }
+            queued[slot] = false;
+            res->rounds++;
+            uint32_t *out = g.output_map[slot];
 #ifdef ARMADA_STRESS_FAULT_LATER
-        if (res->rounds == 3)
-            g.output_map[words / 2] ^= 0x100u;
+            if (res->rounds == 3)
+                out[words / 2] ^= 0x100u;
 #endif
-        if (memcmp(g.output_map, gold, words * sizeof(uint32_t)) != 0) {
-            for (size_t i = 0; i < words; i++)
-                if (g.output_map[i] != gold[i])
-                    res->errors++;
-            res->status = MISMATCH;
-            snprintf(res->reason, sizeof(res->reason), "pass %" PRIu64 " changed %" PRIu64 " results", res->rounds, res->errors);
-            return;
+            if (memcmp(out, gold, words * sizeof(uint32_t)) != 0) {
+                for (size_t i = 0; i < words; i++)
+                    if (out[i] != gold[i])
+                        res->errors++;
+                res->status = MISMATCH;
+                snprintf(res->reason, sizeof(res->reason), "pass %" PRIu64 " changed %" PRIu64 " results", res->rounds, res->errors);
+                return;
+            }
+        }
+        if (now_seconds() < end && !atomic_load(&stop_requested)) {
+            memset(g.output_map[slot], 0, words * sizeof(uint32_t));
+            if (gpu_submit(&g, slot) != PASS) {
+                res->status = HUNG;
+                snprintf(res->reason, sizeof(res->reason), "GPU was lost after %" PRIu64 " passes", res->rounds);
+                return;
+            }
+            queued[slot] = true;
+        } else if (!queued[(slot + 1) % SLOTS]) {
+            break;
         }
     }
     snprintf(res->reason, sizeof(res->reason), "%.150s", g.name);
@@ -550,6 +586,8 @@ int main(int argc, char **argv)
         return UNAVAILABLE;
     }
 
+    signal(SIGTERM, on_term);
+
     struct result cpu_res = { 0 };
     struct cpu_worker workers[64];
     int cpus[64];
@@ -591,7 +629,7 @@ int main(int argc, char **argv)
         if (job.res.status != PASS)
             end = now_seconds();
     }
-    while (want_cpu && now_seconds() < end)
+    while (want_cpu && now_seconds() < end && !atomic_load(&stop_requested))
         usleep(100000);
     atomic_store(&stop_requested, true);
     for (int i = 0; want_cpu && i < ncpu; i++) {

@@ -362,7 +362,7 @@ export const zhCN = {
   "settings.sleepLogsDescription": "帮助诊断原生睡眠问题。",
   "options.overclock": "超频",
   "overclock.title": "超频调校",
-  "overclock.description": "找出这颗芯片在不出错的情况下能运行的最高 GPU 频率，并检查 CPU 加速频率是否稳定，然后保存到“超频”配置中。需要 10 到 15 分钟，期间风扇全速运转。",
+  "overclock.description": "找出这颗芯片在不出错的情况下能运行的最高 GPU 频率，并检查 CPU 加速频率是否稳定，然后保存到“超频”配置中。需要 15 到 25 分钟，期间风扇全速运转。",
   "overclock.statusIdle": "尚未调校",
   "overclock.statusRunning": "正在调校",
   "overclock.statusPassed": "已针对此芯片调校",

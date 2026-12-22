@@ -362,7 +362,7 @@ export const ptPT = {
   "settings.sleepLogsDescription": "Ajuda a diagnosticar problemas de suspensão nativa.",
   "options.overclock": "Overclock",
   "overclock.title": "Afinação de overclock",
-  "overclock.description": "Encontra a frequência de GPU mais alta que este chip suporta sem erros e verifica se o boost do CPU é estável, e guarda tudo no perfil Overclock. Demora 10 a 15 minutos com a ventoinha no máximo.",
+  "overclock.description": "Encontra a frequência de GPU mais alta que este chip suporta sem erros e verifica se o boost do CPU é estável, e guarda tudo no perfil Overclock. Demora 15 a 25 minutos com a ventoinha no máximo.",
   "overclock.statusIdle": "Ainda não afinado",
   "overclock.statusRunning": "A afinar",
   "overclock.statusPassed": "Afinado para este chip",

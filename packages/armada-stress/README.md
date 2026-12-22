@@ -9,6 +9,9 @@ and checks every result:
   first bit for bit, including the float work, which only the GPU computes.
 - Each CPU thread repeats a fixed integer and floating-point chain and
   compares it with the value computed before the clocks were raised.
+- Two GPU passes are queued at a time, so the GPU stays loaded while one is
+  checked.
+- `SIGTERM` ends the run early and still reports the result so far.
 - A GPU submission that does not finish within 8 seconds counts as a hang.
 
 ```

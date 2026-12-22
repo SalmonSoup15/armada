@@ -846,6 +846,8 @@ class ArmadaPower:
             armada_overclock.arm()
         else:
             armada_overclock.disarm()
+        if self.overclock_available():
+            armada_overclock.set_gpu_trips(self.profile == OVERCLOCK)
         boost = Path("/sys/devices/system/cpu/cpufreq/boost")
         if boost.exists():
             write_text(boost, "1" if settings.get("cpu_boost") else "0")
@@ -1572,6 +1574,8 @@ def main():
     )
     def stop(_signum, _frame):
         armada_overclock.disarm()
+        if power.overclock_available():
+            armada_overclock.set_gpu_trips(False)
         power.fan_safe()
         power.stop_scx()
         loop.quit()

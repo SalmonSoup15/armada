@@ -71,7 +71,7 @@ class Chip:
         self.runs.append((mode, mhz, seconds))
         (self.device.gpu / "cur_freq").write_text(str(mhz * 1_000_000))
         if self.hot_at and mhz >= self.hot_at and mode == "gpu":
-            self.device.set_temp(96)
+            self.device.set_temp(106)
         for _ in range(3):
             if not tick():
                 self.device.set_temp(45)
@@ -236,6 +236,95 @@ class TunerTest(unittest.TestCase):
         oc.reset(self.config, self.state, self.lock)
         self.assertEqual(self.profile(), {})
         self.assertEqual(oc.load_state(self.state)["status"], "idle")
+
+    def test_a_step_that_throttles_is_proven_in_bursts(self):
+        """The kernel slows a hot GPU; time spent at the clock is what counts."""
+        chip = Chip(self.device, limit=794)
+        tuner = self.tuner(chip)
+        cur = self.device.gpu / "cur_freq"
+
+        def throttles(mode, seconds, tick):
+            if mode != "both":
+                return chip.run(mode, seconds, tick)
+            chip.runs.append((mode, self.device.pinned(), seconds))
+            for second in range(seconds):
+                cur.write_text(str((self.device.pinned() if second < 40 else 550) * 1_000_000))
+                if not tick():
+                    break
+            return 0
+
+        tuner.runner = throttles
+        state = tuner.run()
+        self.assertEqual(state["result"]["gpuMaxMhz"], 794)
+        # 40 s at the clock per burst, and half of the 180 s test needed.
+        self.assertEqual([mhz for mode, mhz, _ in chip.runs if mode == "both"], [794] * 3)
+
+    def test_wrong_cpu_results_drop_boost_not_the_gpu_step(self):
+        chip = Chip(self.device, limit=794)
+        tuner = self.tuner(chip)
+
+        def cpu_fails_with_boost(mode, seconds, tick):
+            status = chip.run(mode, seconds, tick)
+            if mode == "both" and self.device.boost() == "1":
+                tuner.blame = "cpu"
+                return 1
+            return status
+
+        tuner.runner = cpu_fails_with_boost
+        self.assertEqual(tuner.run()["result"], {"gpuMaxMhz": 794, "cpuBoost": False})
+
+    def test_a_hang_in_the_final_check_does_not_repeat(self):
+        chip = Chip(self.device, limit=794)
+        tuner = self.tuner(chip)
+
+        def crash(mode, seconds, tick):
+            if mode == "both":
+                raise SystemExit("power cut")
+            return chip.run(mode, seconds, tick)
+
+        tuner.runner = crash
+        with self.assertRaises(SystemExit):
+            tuner.run()
+        self.lock.unlink(missing_ok=True)
+        oc.recover(self.state, self.lock, self.dir / "armed", self.dir / "boot_id")
+        self.assertEqual(self.results(oc.load_state(self.state))[794], "fail")
+        self.assertEqual(self.tuner(chip).run()["result"]["gpuMaxMhz"], 746)
+
+    def test_cpu_load_runs_above_the_active_profile_caps(self):
+        policy = self.dir / "sys/devices/system/cpu/cpufreq/policy7"
+        (policy / "scaling_max_freq").write_text("2092800")
+        chip = Chip(self.device, limit=719)
+        seen = {}
+
+        def run(mode, seconds, tick):
+            seen[mode] = (policy / "scaling_max_freq").read_text()
+            return chip.run(mode, seconds, tick)
+
+        tuner = self.tuner(chip)
+        tuner.runner = run
+        tuner.run()
+        self.assertEqual((seen["cpu"], seen["both"]), ("3360000", "3360000"))
+
+    def test_gpu_trip_moves_and_returns(self):
+        kinds = (("passive", 85000), ("passive", 80000), ("hot", 90000), ("critical", 110000))
+        for index, (kind, temp) in enumerate(kinds):
+            (self.device.zone / f"trip_point_{index}_type").write_text(kind)
+            (self.device.zone / f"trip_point_{index}_temp").write_text(str(temp))
+
+        def trips():
+            return [int((self.device.zone / f"trip_point_{i}_temp").read_text()) for i in range(4)]
+
+        oc.set_gpu_trips(True, self.dir / "sys")
+        self.assertEqual(trips(), [95000, 80000, 90000, 110000])
+        oc.set_gpu_trips(False, self.dir / "sys")
+        self.assertEqual(trips(), [85000, 80000, 90000, 110000])
+
+    def test_reads_which_part_failed(self):
+        self.stress.write_text('#!/bin/sh\necho \'{"gpu":{"status":"pass"},"cpu":{"status":"mismatch"}}\'\nexit 1\n')
+        self.stress.chmod(0o755)
+        tuner = self.tuner(Chip(self.device, limit=719))
+        self.assertEqual(tuner.run_stress("both", 1, lambda: True), 1)
+        self.assertEqual(tuner.blame, "cpu")
 
 
 class GuardTest(unittest.TestCase):
