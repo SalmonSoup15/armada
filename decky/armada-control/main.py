@@ -40,6 +40,7 @@ from armada_control.system import (
     restart_game_mode,
     overclock_tune,
     set_bottom_screen_brightness,
+    set_bottom_screen_brightness_sync,
     set_bottom_screen_enabled,
     set_bottom_shell,
     set_companion_locked,
@@ -170,6 +171,9 @@ class Plugin:
 
     async def steam_bridge(self, brightness, keyboard):
         return await asyncio.to_thread(exchange_steam_state, brightness, keyboard)
+
+    async def set_bottom_screen_brightness_sync(self, enabled):
+        return await asyncio.to_thread(set_bottom_screen_brightness_sync, enabled)
 
     async def set_companion_locked(self, locked):
         return await asyncio.to_thread(set_companion_locked, locked)

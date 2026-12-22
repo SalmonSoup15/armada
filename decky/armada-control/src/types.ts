@@ -243,6 +243,7 @@ export interface ExperimentalConfig {
   bottomScreenBrightnessSupported: boolean;
   bottomScreenActive: boolean;
   bottomScreenBrightness: number;
+  bottomScreenBrightnessSync: boolean;
   swipeGesturesEnabled: boolean;
   mtpEnabled: boolean;
   desktopMode: string;

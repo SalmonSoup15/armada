@@ -48,6 +48,7 @@ export const setBottomShell = (shell: string) => call<[string], string>("set_bot
 export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null } };
 export const steamBridge = (brightness: number | null, keyboard: boolean) => call<[number | null, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard);
 export const setBottomScreenBrightness = (brightness: number) => call<[number], number>("set_bottom_screen_brightness", brightness);
+export const setBottomScreenBrightnessSync = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_brightness_sync", enabled);
 export const getBottomScreenActive = () => call<[], boolean>("get_bottom_screen_active");
 export const setCompanionLocked = (locked: boolean) => call<[boolean], boolean>("set_companion_locked", locked);
 export const setDesktopMode = (value: string) => call<[string], string>("set_desktop_mode", value);
