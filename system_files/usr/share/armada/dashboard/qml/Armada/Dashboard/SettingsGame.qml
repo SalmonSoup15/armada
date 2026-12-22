@@ -46,6 +46,12 @@ Column {
         else backend.setTweak(scope, key, list.ids[i]);
     }
 
+    // A game's null hides the variable it would inherit; removing its own value inherits again.
+    function dropEnv(env, name) {
+        if (isGame && env[name] === undefined) env[name] = null;
+        else delete env[name];
+    }
+
     onScopesChanged: if (scopes.indexOf(scope) < 0) scope = "global"
 
     Throttle { id: niceWrites; onFire: v => section.backend.setTweak(section.scope, "nice", v) }
@@ -231,10 +237,13 @@ Column {
 
     Card {
         width: parent.width
-        title: "Environment"
+        title: "Environment variables"
+        enabled: backend.settingsWritable && (!section.isGame || section.own.enabled !== false)
+        opacity: enabled ? 1 : 0.5
         readonly property var entries: {
-            const env = section.value("env", {}) || {};
-            return Object.keys(env).filter(k => env[k] !== null).sort().map(k => ({ k: k, v: env[k] }));
+            const env = section.isGame ? Object.assign({}, section.tweaks.global.env, section.own.env) : section.own.env || {};
+            return Object.keys(env).filter(k => env[k] !== null).sort()
+                .map(k => ({ k: k, v: env[k], inherited: section.isGame && (section.own.env || {})[k] === undefined }));
         }
         trailing: entries.length ? "" : "None set"
         Repeater {
@@ -242,16 +251,43 @@ Column {
             SettingRow {
                 required property var modelData
                 label: modelData.k
-                Label { text: modelData.v; size: 14; color: Theme.text2 }
+                description: modelData.inherited ? "From all games" : ""
+                Label {
+                    width: Math.min(implicitWidth, Theme.u(200))
+                    text: modelData.v
+                    size: 14
+                    color: Theme.text2
+                }
+                TapHandler { onTapped: envEditor.edit(modelData.k, modelData.v, true) }
             }
         }
-        Label {
-            width: parent.width
-            text: "Add or change variables in Armada Control; they need a keyboard."
-            size: 12
-            color: Theme.text3
-            wrapMode: Text.WordWrap
-            elide: Text.ElideNone
+        SteamButton {
+            objectName: "env-add"
+            text: "Add variable"
+            onClicked: envEditor.edit("", "", false)
+        }
+    }
+
+    EnvEditor {
+        id: envEditor
+        objectName: "env-editor"
+        onDismissed: open = false
+        onSaved: (name, value) => {
+            const next = Object.assign({}, section.own.env);
+            if (existing && name !== original)
+                section.dropEnv(next, original);
+            next[name] = value;
+            section.backend.setTweak(section.scope, "env", next);
+            open = false;
+        }
+        onRemoved: name => {
+            const next = Object.assign({}, section.own.env);
+            section.dropEnv(next, name);
+            if (Object.keys(next).length)
+                section.backend.setTweak(section.scope, "env", next);
+            else
+                section.backend.clearTweak(section.scope, "env");
+            open = false;
         }
     }
 

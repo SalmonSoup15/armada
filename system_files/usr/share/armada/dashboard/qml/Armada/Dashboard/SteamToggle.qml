@@ -5,32 +5,41 @@ Item {
     property bool checked: false
     signal toggled(bool checked)
 
-    implicitWidth: Theme.u(46)
-    implicitHeight: Theme.u(26)
+    implicitWidth: Theme.u(38)
+    implicitHeight: Theme.u(22)
 
     Rectangle {
-        id: trackRect
         anchors.fill: parent
         radius: height / 2
-        color: root.checked ? Theme.accent : Theme.track
-        Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+        color: Theme.track
     }
-
+    // The blue travels with the knob instead of fading in.
     Rectangle {
-        id: knob
-        width: root.height - Theme.u(6)
+        width: knob.x + knob.width
+        height: parent.height
+        radius: height / 2
+        color: Theme.accent
+        opacity: Math.min(1, knob.x / (root.width - knob.width) * 4)
+    }
+    Rectangle {
+        anchors.centerIn: knob
+        width: knob.width + Theme.u(3)
         height: width
         radius: width / 2
-        y: Theme.u(3)
-        x: root.checked ? root.width - width - Theme.u(3) : Theme.u(3)
-        color: root.checked ? "#ffffff" : Theme.text2
-        Behavior on x { NumberAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
-        Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+        color: "#26000000"
+    }
+    Rectangle {
+        id: knob
+        width: root.height
+        height: width
+        radius: width / 2
+        x: root.checked ? root.width - width : 0
+        color: "#ffffff"
+        Behavior on x { NumberAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeKnob } }
     }
 
     TapHandler {
-        id: tap
-        margin: Theme.u(10)
+        margin: Theme.u(12)
         onTapped: root.toggled(!root.checked)
     }
 }

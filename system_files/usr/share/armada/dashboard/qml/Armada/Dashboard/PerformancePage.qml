@@ -5,7 +5,7 @@ Page {
     required property QtObject backend
     readonly property var info: backend.profileInfo[backend.profile]
 
-    function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1) }
+    readonly property var governors: Theme.sortGovernors(backend.availableGovernors)
     function curve(name) {
         return backend.fanCurves[name] || { label: "Default", points: [[0, 51], [100, 255]] };
     }
@@ -55,7 +55,7 @@ Page {
                     { k: "CPU limit", v: Math.round(page.info.cpuMax * 100) + "%" },
                     { k: "GPU limit", v: page.backend.profile === "overclock" && (page.backend.powerLimits.overclock || {}).gpuMaxMhz
                                          ? page.backend.powerLimits.overclock.gpuMaxMhz + " MHz" : Math.round(page.info.gpuMax * 100) + "%" },
-                    { k: "Governor", v: page.cap(page.info.governor) },
+                    { k: "Governor", v: Theme.capital(page.info.governor) },
                     { k: "Fan curve", v: page.curve(page.info.fanCurve).label }
                 ]
                 Rectangle {
@@ -63,7 +63,7 @@ Page {
                     width: (parent.width - parent.spacing * 3) / 4
                     height: Theme.u(54)
                     radius: Theme.radius
-                    color: Theme.cardRaised
+                    color: Theme.track
                     Column {
                         anchors.centerIn: parent
                         Label { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.v; size: 16; strong: true }
@@ -115,9 +115,9 @@ Page {
 
         Label { text: "CPU governor"; size: 13; color: Theme.text3 }
         SegmentedControl {
-            model: page.backend.availableGovernors.map(g => g === "conservative" ? "Conserve" : page.cap(g))
-            currentIndex: page.backend.availableGovernors.indexOf(page.backend.cpuGovernor)
-            onActivated: i => page.backend.setCpuGovernor(page.backend.availableGovernors[i])
+            model: page.governors.map(Theme.capital)
+            currentIndex: page.governors.indexOf(page.backend.cpuGovernor)
+            onActivated: i => page.backend.setCpuGovernor(page.governors[i])
         }
 
         SettingRow {

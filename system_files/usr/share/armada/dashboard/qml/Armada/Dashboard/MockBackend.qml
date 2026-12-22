@@ -41,6 +41,25 @@ QtObject {
     property int startPage: 0
     property bool clock24: false
     property bool fahrenheit: false
+    property bool autoKeyboard: true
+
+    // Typing: what would have reached the top screen
+    readonly property bool inputAvailable: true
+    property bool steamKeyboard: false
+    property bool keyboardClaim: false
+    property var inputLog: []
+    function logInput(entry) { inputLog = inputLog.concat([entry]) }
+    function openInput() {}
+    function sendKey(code, down) { logInput([code, down ? 1 : 0]) }
+    function movePointer(dx, dy) { logInput(["move", dx, dy]) }
+    function scrollWheel(dx, dy) { logInput(["scroll", dx, dy]) }
+    function releaseInput() { logInput(["release"]) }
+    function claimSteamKeyboard(claimed) { keyboardClaim = claimed }
+    function steamKeyboardCommand(command) {
+        logInput([command]);
+        if (command === "close")
+            steamKeyboard = false;
+    }
 
     // Quick settings
     property bool wifiEnabled: true
@@ -163,16 +182,22 @@ QtObject {
                           { id: "xb360", label: "Xbox 360" }, { id: "ds5", label: "DualSense" }],
         sleepModes: ["fake", "s2idle"],
         power: {
-            cpuPolicies: [{ id: "0", label: "Little (CPU 0-2)", khz: [307200, 979200, 1555200, 2016000] },
-                          { id: "3", label: "Big (CPU 3-6)", khz: [499200, 1209600, 2054400, 2803200] },
-                          { id: "7", label: "Prime (CPU 7)", khz: [595200, 1497600, 2496000, 3187200] }],
+            cpuPolicies: [{ id: "0", label: "Little (CPU 0-2)", khz: [307200, 979200, 1459200, 1555200, 1785600, 2016000] },
+                          { id: "3", label: "Big (CPU 3-6)", khz: [499200, 1209600, 1785600, 2054400, 2323200, 2803200] },
+                          { id: "7", label: "Prime (CPU 7)", khz: [595200, 1497600, 1843200, 2092800, 2476800, 3187200] }],
             gpuMhz: [220, 295, 348, 401, 475, 550, 615, 680, 719, 746, 794, 827, 860, 1000],
             gpuStockMhz: 680,
-            governors: ["schedutil", "performance", "powersave"],
-            underclocks: { small: {}, medium: {}, large: {} },
+            governors: ["conservative", "ondemand", "schedutil", "performance", "powersave"],
+            underclocks: {
+                small: { cpu_max_policy0: 1785600, cpu_max_policy3: 2323200, cpu_max_policy7: 2476800 },
+                medium: { cpu_max_policy0: 1555200, cpu_max_policy3: 2054400, cpu_max_policy7: 2092800 },
+                large: { cpu_max_policy0: 1459200, cpu_max_policy3: 1785600, cpu_max_policy7: 1843200 }
+            },
             maxPwm: 255
         }
     })
+    property bool asleep: false
+    property bool audioShown: true
     property var tweaks: ({
         global: { fexProfile: "default", thunks: { Vulkan: true, GL: true, drm: true }, nice: 0 },
         factory: { fexProfile: "default" },

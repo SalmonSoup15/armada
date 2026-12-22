@@ -109,6 +109,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert queued["brightness"] == 64 and isinstance(queued["seq"], int)
     refused({"action": "request_steam_brightness", "brightness": True})
 
+    # The dashboard's keyboard claim carries the caller's pid, not one it names.
+    control.STEAM_KEYBOARD_PATH = tmp / "run/steam-keyboard.json"
+    control.handle_session({"action": "steam_keyboard", "claimed": True, "pid": 1}, Conn(1000))
+    claim = json.loads(control.STEAM_KEYBOARD_PATH.read_text())
+    assert claim == {"claimed": True, "pid": 4242}, claim
+    control.handle_session({"action": "steam_keyboard", "claimed": True, "command": "enter"}, Conn(1000))
+    claim = json.loads(control.STEAM_KEYBOARD_PATH.read_text())
+    assert claim["command"] == "enter" and isinstance(claim["seq"], int)
+    refused({"action": "steam_keyboard", "claimed": "yes"})
+    refused({"action": "steam_keyboard", "claimed": True, "command": "a"})
+
     # Button remaps are validated, saved, and loaded into InputPlumber as root.
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor"}
     control.armada_buttons.SETTINGS = tmp / "etc/buttons.json"

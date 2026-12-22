@@ -27,7 +27,6 @@ Column {
             objectName: "choice-controller"
             visible: section.types.length > 1
             title: "Emulate"
-            note: "Games see this controller. Changing it reconnects the controls."
             model: section.types.map(t => t.label)
             currentIndex: section.types.findIndex(t => t.id === section.system.controllerType)
             onActivated: i => section.backend.setSystem("controllerType", section.types[i].id)
@@ -57,11 +56,6 @@ Column {
             value: typeof section.system.rumble === "number" ? section.system.rumble : 100
             format: v => Math.round(v) === 0 ? "Off" : Math.round(v) + "%"
             onMoved: v => rumbleWrites.push(Math.round(v))
-        }
-        SettingRow {
-            label: "Stick calibration"
-            description: "Calibrate in Armada Control; it reads the sticks while you move them"
-            divider: false
         }
     }
 }

@@ -136,6 +136,24 @@ def options(path, env, glob, home):
     }
 
 
+def shortcut_name(home, appid):
+    """The name of a non-Steam game, such as an Epic one, from Steam's binary shortcuts.vdf."""
+    import glob
+    if not str(appid).isdigit() or int(appid) >= 1 << 32:
+        return ""
+    entry = re.compile(rb"\x02appid\x00" + re.escape(int(appid).to_bytes(4, "little"))
+                       + rb"\x01appname\x00([^\x00]*)\x00", re.IGNORECASE)
+    for name in glob.glob(os.path.join(home, ".local/share/Steam/userdata/*/config/shortcuts.vdf")):
+        try:
+            with open(name, "rb") as f:
+                match = entry.search(f.read())
+        except OSError:
+            continue
+        if match:
+            return match.group(1).decode("utf-8", "replace")
+    return ""
+
+
 def game_tweaks(path):
     """What armada-game-launch applies: armada_game_tweaks.load, plus the factory globals."""
     import pathlib

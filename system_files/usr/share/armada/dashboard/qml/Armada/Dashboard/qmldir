@@ -37,3 +37,11 @@ SettingsProfiles 1.0 SettingsProfiles.qml
 SettingsController 1.0 SettingsController.qml
 SettingsSystem 1.0 SettingsSystem.qml
 OverclockTuning 1.0 OverclockTuning.qml
+KeyboardPage 1.0 KeyboardPage.qml
+TouchKeyboard 1.0 TouchKeyboard.qml
+Trackpad 1.0 Trackpad.qml
+TouchTrail 1.0 TouchTrail.qml
+SteamButton 1.0 SteamButton.qml
+Sheet 1.0 Sheet.qml
+CpuHelp 1.0 CpuHelp.qml
+EnvEditor 1.0 EnvEditor.qml

@@ -21,6 +21,190 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def plain(value):
+    return value.toVariant() if hasattr(value, "toVariant") else value
+
+
+def check_keyboard(app, win, backend, root, touch, item, center, tap):
+    KEYS = 5
+    SHIFT, CTRL = 42, 29
+
+    def tab():
+        return root.property("currentIndex")
+
+    def typed(action):
+        backend.setProperty("inputLog", [])
+        action()
+        return [tuple(int(v) if isinstance(v, float) and v.is_integer() else v for v in entry)
+                for entry in plain(backend.property("inputLog"))]
+
+    def keys(*names):
+        for name in names:
+            tap(center(item("key-" + name)))
+
+    def steam(showing, settle=700):
+        backend.setProperty("steamKeyboard", showing)
+        QTest.qWait(settle)
+
+    tap(center(item(f"tab-{KEYS}")))
+    check("keys tab opens", tab() == KEYS)
+    log = typed(lambda: keys("h", "1", "Space"))
+    check("keys go down and up", log == [(35, 1), (35, 0), (2, 1), (2, 0), (57, 1), (57, 0)], str(log))
+    log = typed(lambda: keys("shift", "a", "b"))
+    check("shift applies to one key", log == [(SHIFT, 1), (30, 1), (SHIFT, 0), (30, 0), (48, 1), (48, 0)], str(log))
+
+    def caps():
+        spot = center(item("key-shift"))
+        for _ in range(2):
+            QTest.touchEvent(win, touch).press(0, spot).commit()
+            QTest.touchEvent(win, touch).release(0, spot).commit()
+            QTest.qWait(60)
+        keys("a", "b", "shift")
+    log = typed(caps)
+    check("double-tapped shift locks", [e for e in log if e[0] == SHIFT] == [(SHIFT, 1), (SHIFT, 0)]
+          and log[0] == (SHIFT, 1) and log[-1] == (SHIFT, 0), str(log))
+
+    def held_ctrl():
+        ctrl, c, v = (center(item("key-" + k)) for k in ("Ctrl", "c", "v"))
+        QTest.touchEvent(win, touch).press(0, ctrl).commit()
+        for spot in (c, v):
+            QTest.touchEvent(win, touch).stationary(0).press(1, spot).commit()
+            QTest.touchEvent(win, touch).stationary(0).release(1, spot).commit()
+        QTest.touchEvent(win, touch).release(0, ctrl).commit()
+        QTest.qWait(50)
+    log = typed(held_ctrl)
+    check("a held modifier covers several keys",
+          log == [(CTRL, 1), (46, 1), (46, 0), (47, 1), (47, 0), (CTRL, 0)], str(log))
+
+    def rollover():
+        a, b = center(item("key-a")), center(item("key-l"))
+        QTest.touchEvent(win, touch).press(0, a).commit()
+        QTest.touchEvent(win, touch).stationary(0).press(1, b).commit()
+        QTest.touchEvent(win, touch).release(0, a).stationary(1).commit()
+        QTest.touchEvent(win, touch).release(1, b).commit()
+        QTest.qWait(50)
+    log = typed(rollover)
+    check("two thumbs overlap", log == [(30, 1), (38, 1), (30, 0), (38, 0)], str(log))
+
+    log = typed(lambda: keys("?123", "_", "-", "ABC", "q"))
+    check("symbols add their own shift",
+          log == [(SHIFT, 1), (12, 1), (SHIFT, 0), (12, 0), (12, 1), (12, 0), (16, 1), (16, 0)], str(log))
+    log = typed(lambda: keys("enter"))
+    check("Enter is a key while Steam has no keyboard open", log == [(28, 1), (28, 0)], str(log))
+
+    # Trackpad
+    tap(center(item("keyboard-mode"), fx=0.75))
+    pad = item("trackpad")
+    spot = center(pad, 0.4, 0.4)
+    log = typed(lambda: tap(spot))
+    check("trackpad tap clicks", log == [(0x110, 1), (0x110, 0)], str(log))
+
+    def swipe(fingers, dx, dy):
+        spots = [spot + QPoint(i * 160, 0) for i in range(fingers)]
+        event = QTest.touchEvent(win, touch)
+        for i, p in enumerate(spots):
+            event.press(i, p)
+        event.commit()
+        for step in range(1, 11):
+            event = QTest.touchEvent(win, touch)
+            for i, p in enumerate(spots):
+                event.move(i, p + QPoint(dx * step // 10, dy * step // 10))
+            event.commit()
+            QTest.qWait(10)
+        event = QTest.touchEvent(win, touch)
+        for i, p in enumerate(spots):
+            event.release(i, p + QPoint(dx, dy))
+        event.commit()
+        QTest.qWait(300)
+    log = typed(lambda: swipe(1, 200, 0))
+    moved = sum(e[1] for e in log if e[0] == "move")
+    check("one finger moves the pointer", moved > 100 and {e[0] for e in log} == {"move"}, f"{moved:.0f}, {log[:2]}")
+    log = typed(lambda: swipe(2, 0, -200))
+    scrolled = sum(e[2] for e in log if e[0] == "scroll")
+    check("two fingers up scroll down", scrolled < -1 and {e[0] for e in log} == {"scroll"}, f"{scrolled:.1f}")
+
+    def two_tap():
+        QTest.touchEvent(win, touch).press(0, spot).press(1, spot + QPoint(160, 0)).commit()
+        QTest.touchEvent(win, touch).release(0, spot).release(1, spot + QPoint(160, 0)).commit()
+        QTest.qWait(300)
+    log = typed(two_tap)
+    check("two-finger tap right-clicks", log == [(0x111, 1), (0x111, 0)], str(log))
+
+    def tap_drag():
+        QTest.touchEvent(win, touch).press(0, spot).commit()
+        QTest.touchEvent(win, touch).release(0, spot).commit()
+        QTest.qWait(40)
+        swipe(1, 150, 0)
+    log = typed(tap_drag)
+    check("double-tap and slide drags", log[:3] == [(0x110, 1), (0x110, 0), (0x110, 1)] and log[-1] == (0x110, 0)
+          and any(e[0] == "move" for e in log[3:-1]), str(log[:3] + log[-1:]))
+
+    def hold_and_slide():
+        left = center(item("mouse-272"))
+        QTest.touchEvent(win, touch).press(0, left).commit()
+        QTest.touchEvent(win, touch).stationary(0).press(1, spot).commit()
+        for step in range(1, 11):
+            QTest.touchEvent(win, touch).stationary(0).move(1, spot + QPoint(15 * step, 0)).commit()
+            QTest.qWait(10)
+        QTest.touchEvent(win, touch).stationary(0).release(1, spot + QPoint(150, 0)).commit()
+        QTest.touchEvent(win, touch).release(0, left).commit()
+        QTest.qWait(300)
+    log = typed(hold_and_slide)
+    check("holding the left side while sliding drags", log[0] == (0x110, 1) and log[-1] == (0x110, 0)
+          and len(log) > 4 and {e[0] for e in log[1:-1]} == {"move"}, str(log[:2] + log[-1:]))
+    log = typed(lambda: tap(center(item("mouse-273"), fx=0.1)))
+    check("the right side right-clicks up to the divider", log == [(0x111, 1), (0x111, 0)], str(log))
+
+    # Following Steam's text fields
+    page = item("keyboard-page")
+    check("the bottom keyboard is claimed", backend.property("keyboardClaim"))
+    tap(center(item("tab-3")))
+    steam(True)
+    check("a text field opens the keyboard", tab() == KEYS and page.property("mode") == 0)
+    log = typed(lambda: keys("enter"))
+    check("Enter goes through Steam", log == [("enter",)], str(log))
+    steam(False, 100)
+    steam(True, 500)
+    check("moving between fields keeps it open", tab() == KEYS)
+    steam(False)
+    check("leaving the field returns to the earlier tab", tab() == 3, f"tab {tab()}")
+
+    tap(center(item(f"tab-{KEYS}")))
+    page.setProperty("mode", 1)
+    steam(True)
+    typing = page.property("mode")
+    steam(False)
+    check("an open trackpad comes back after typing", typing == 0 and tab() == KEYS and page.property("mode") == 1)
+
+    tap(center(item("tab-2")))
+    steam(True)
+    tap(center(item("tab-0")))
+    check("leaving early hands the field to Steam", tab() == 0 and not backend.property("keyboardClaim"))
+    tap(center(item(f"tab-{KEYS}")))
+    check("coming back claims it again", backend.property("keyboardClaim") and tab() == KEYS)
+    tap(center(item("key-hide")))
+    QTest.qWait(400)
+    check("the hide key ends text entry", tab() == 0 and not backend.property("steamKeyboard"), f"tab {tab()}")
+
+    tap(center(item(f"tab-{KEYS}")))
+    log = typed(lambda: (keys("shift"), tap(center(item("tab-1")))))
+    check("leaving the tab releases held keys", log[0] == (SHIFT, 1) and log[-1] == ("release",), str(log))
+
+    root.setProperty("blanked", True)
+    steam(True)
+    woke = not root.property("blanked")
+    steam(False)
+    check("a dark screen wakes to type, then goes dark again", woke and root.property("blanked") and tab() == 1)
+    log = typed(lambda: tap(center(item("tab-0"))))
+    check("the waking tap presses nothing", not root.property("blanked") and tab() == 1)
+
+    backend.setProperty("autoKeyboard", False)
+    steam(True)
+    check("turned off, Steam keeps its keyboard", tab() == 1 and not backend.property("keyboardClaim"))
+    steam(False)
+    backend.setProperty("autoKeyboard", True)
+
+
 def main():
     app = QGuiApplication(sys.argv)
     engine = QQmlApplicationEngine()
@@ -31,13 +215,27 @@ def main():
     QTest.qWait(600)
 
     def item(name):
+        # Dialogs keep hidden copies of some controls.
+        hidden = None
         stack = [win.contentItem()]
         while stack:
             it = stack.pop()
             if it.objectName() == name:
-                return it
+                if it.isVisible():
+                    return it
+                hidden = hidden or it
             stack.extend(it.childItems())
-        raise LookupError(name)
+        if hidden is None:
+            raise LookupError(name)
+        return hidden
+
+    def every(name):
+        stack = [win.contentItem()]
+        while stack:
+            it = stack.pop()
+            if it.objectName() == name:
+                yield it
+            stack.extend(it.childItems())
 
     def center(it, fx=0.5, fy=0.5):
         p = it.mapToScene(QPointF(it.width() * fx, it.height() * fy))
@@ -100,6 +298,40 @@ def main():
     mapping = backend.property("buttonMapping")
     mapping = mapping.toVariant() if hasattr(mapping, "toVariant") else mapping
     check("settings: remap a corner button by touch", mapping.get("bottomLeft") == "QuickAccess", str(mapping))
+
+    tap(center(item("category-profiles")))
+    help_sheet = item("cpu-help")
+    tap(center(next(i for i in every("help") if i.isVisible())))
+    check("the CPU card's help opens", help_sheet.property("open"))
+    profile = backend.property("profile")
+    tap(QPoint(8, 540))
+    check("tapping outside a dialog closes only the dialog", not help_sheet.property("open"))
+    tap(center(next(i for i in every("help") if i.isVisible())))
+    tap(center(item("tab-0")))
+    check("the page behind a dialog takes no taps", root.property("currentIndex") == 4 and backend.property("profile") == profile)
+    tap(center(item("cpu-help-close")))
+
+    tap(center(item("category-game")))
+    page = item("env-add")
+    flick = page.parentItem()
+    while not flick.inherits("QQuickFlickable"):
+        flick = flick.parentItem()
+    flick.setProperty("contentY", flick.property("contentHeight") - flick.height())
+    QTest.qWait(200)
+
+    def board_key(name):
+        board = item("env-keyboard")
+        return next(i for i in every("key-" + name) if board.isAncestorOf(i))
+    tap(center(item("env-add")))
+    for name in ("d", "x", "Space", "a", "enter", "o", "n", "backspace", "1"):
+        tap(center(board_key(name)))
+    tap(center(item("env-save")))
+    env = plain(backend.property("tweaks"))["global"].get("env")
+    check("an environment variable is typed here", env == {"DX_A": "o1"}, str(env))
+    check("and nothing was typed on the top screen", not plain(backend.property("inputLog")) or all(
+        e == ["release"] for e in plain(backend.property("inputLog"))), str(plain(backend.property("inputLog"))))
+
+    check_keyboard(app, win, backend, root, touch, item, center, tap)
 
     print(f"{len(failures)} failed")
     return 1 if failures else 0

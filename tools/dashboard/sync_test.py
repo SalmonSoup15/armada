@@ -105,6 +105,7 @@ def start_session_daemon():
     control.BOTTOM_SCREEN_BRIGHTNESS_PATH = etc / "bottom-screen-brightness"
     control.BOTTOM_SHELL_PATH = etc / "bottom-shell"
     control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
+    control.STEAM_KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
     control.armada_buttons.SETTINGS = etc / "buttons.json"
     control.armada_buttons.DEFAULT_PROFILE = ROOT / "default.yaml"
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550"}
@@ -178,6 +179,8 @@ def main():
     steam = load_script("armada_steam_bridge", REPO / "decky/armada-control/py_modules/armada_control/steam_bridge.py")
     steam.STATE_PATH = ROOT / "run/armada/steam-state.json"
     steam.REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
+    steam.supported = lambda: True
+    steam.KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
     steam.exchange(70)
     inputplumber = start_session_daemon()
     steps = [220, 285, 350, 401, 492, 545, 599, 615, 680]
@@ -218,13 +221,19 @@ def main():
     QTest.qWait(300)
 
     def item(name):
+        # Dialogs keep hidden copies of some controls.
+        hidden = None
         stack = [win.contentItem()]
         while stack:
             it = stack.pop()
             if it.objectName() == name:
-                return it
+                if it.isVisible():
+                    return it
+                hidden = hidden or it
             stack.extend(it.childItems())
-        raise LookupError(name)
+        if hidden is None:
+            raise LookupError(name)
+        return hidden
 
     def at(it, fx, fy=0.5):
         p = it.mapToScene(QPointF(it.width() * fx, it.height() * fy))
@@ -335,7 +344,7 @@ def main():
     request = None
     for _ in range(60):
         QTest.qWait(50)
-        request = steam.exchange(70)
+        request = steam.exchange(70)["brightness"]
         if request is not None:
             break
     check("dashboard top brightness reaches Steam", request == 35, f"request {request}")
@@ -358,7 +367,11 @@ def main():
     tap(item("category-screens"))
     tap(item("corner-bottomRight"))
     tap(item("action-Screenshot"))
-    QTest.qWait(500)
+    for _ in range(60):
+        if (ROOT / "etc/armada/buttons.json").exists():
+            break
+        QTest.qWait(50)
+    QTest.qWait(300)
     mapping = backend.property("buttonMapping")
     mapping = mapping.toVariant() if hasattr(mapping, "toVariant") else mapping
     saved = json.loads((ROOT / "etc/armada/buttons.json").read_text())
@@ -380,6 +393,11 @@ def main():
     def var(name):
         value = backend.property(name)
         return value.toVariant() if hasattr(value, "toVariant") else value
+
+    info = var("profileInfo")
+    check("a profile's CPU limit is its underclock cap", info["performance"]["cpuMax"] == 1
+          and info["balanced"]["cpuMax"] < 1 and info["eco"]["cpuMax"] <= info["balanced"]["cpuMax"],
+          str({k: v["cpuMax"] for k, v in info.items()}))
 
     def wait_var(name, test, timeout=3000):
         waited = 0
@@ -480,6 +498,54 @@ def main():
     check("follows the tuner's results", wait_var("overclock", lambda o: o["status"] == "passed"
                                                   and o["result"]["gpuMaxMhz"] == 680), str(var("overclock")))
     control.run = lambda command, timeout=20: None
+
+    # Steam's keyboard, through Armada Control's bridge and the session daemon
+    def steam_reply(keyboard, want, timeout=3000):
+        reply, waited = None, 0
+        while waited < timeout:
+            reply = steam.exchange(80, keyboard)
+            if want(reply["keyboard"]):
+                return True
+            QTest.qWait(50)
+            waited += 50
+        return False
+
+    sent = []
+    engine_bridge = engine.bridge.input
+    engine_bridge.available = lambda: True
+    engine_bridge.open = lambda: None
+    engine_bridge.key = lambda code, down: sent.append((code, down))
+    win.setProperty("currentIndex", 1)
+    backend.setProperty("inputAvailable", True)
+    check("dashboard claims Steam's keyboard", steam_reply(False, lambda k: k["claimed"]))
+    steam.exchange(80, True)
+    check("a text field in Steam opens the keyboard tab", wait_for(win, "currentIndex", 5))
+    QTest.qWait(500)
+    tap(item("key-h"))
+    check("keys reach the virtual keyboard", sent == [(35, True), (35, False)], str(sent))
+    tap(item("key-enter"))
+    check("Enter is handed to Steam once", steam_reply(True, lambda k: k["command"] == "enter")
+          and steam.exchange(80, True)["keyboard"]["command"] is None)
+    tap(item("key-hide"))
+    check("the hide key asks Steam to close", steam_reply(True, lambda k: k["command"] == "close"))
+    steam.exchange(80, False)
+    check("closing returns to the earlier tab", wait_for(win, "currentIndex", 1))
+    backend.setPref("autoKeyboard", False)
+    check("switching it off gives Steam its keyboard back", steam_reply(False, lambda k: not k["claimed"]))
+    backend.setPref("autoKeyboard", True)
+    steam_reply(False, lambda k: k["claimed"])
+    steam.PROC = ROOT / "no-proc"
+    check("a claim ends with its process", not steam.exchange(80, False)["keyboard"]["claimed"])
+
+    win.setProperty("blanked", True)
+    QTest.qWait(300)
+    before = backend.property("tick")
+    QTest.qWait(2500)
+    asleep = backend.property("tick") - before
+    win.setProperty("blanked", False)
+    QTest.qWait(300)
+    check("nothing is polled behind a dark screen, and waking refreshes at once",
+          asleep == 0 and backend.property("tick") > before, f"{asleep} samples while dark")
 
     grab_dir = os.environ.get("SYNC_GRAB")
     if grab_dir:

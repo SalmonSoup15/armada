@@ -1,8 +1,9 @@
 # Armada Dashboard
 
 A touch dashboard for the bottom screen of dual-screen handhelds, shown in
-Game Mode. It has five tabs: Quick Settings, Performance (profile, fan, CPU and
-GPU), Lighting, Performance Monitor, and Settings. Settings holds what Armada
+Game Mode. It has six tabs: Quick Settings, Performance (profile, fan, CPU and
+GPU), Lighting, Performance Monitor, Settings, and a keyboard and trackpad for
+the top screen. Settings holds what Armada
 Control offers: game settings for all games or one (FEX preset and switches,
 host thunks, HDR, Turnip, CPU cores, priorities, scheduler), each profile's CPU
 and GPU limits, the charging fan minimum, controller emulation, gyro and vibration strength, USB
@@ -14,7 +15,7 @@ the screen buttons and bottom-screen options.
 | Path | What |
 |---|---|
 | `system_files/usr/share/armada/dashboard/qml/Armada/Dashboard/` | The UI (QML module `Armada.Dashboard`) |
-| `system_files/usr/lib/armada/armada_dashboard/` | Python: entry point, system bridge, button remaps |
+| `system_files/usr/lib/armada/armada_dashboard/` | Python: entry point, system bridge, virtual input, button remaps |
 | `system_files/usr/bin/armada-dashboard` | Launcher |
 | `system_files/usr/libexec/armada/bottom-shell` | Runs the dashboard or Plasma Mobile, per `/etc/armada/bottom-shell` |
 | `tools/dashboard/` | Development tools and tests that need PySide6 |
@@ -42,6 +43,7 @@ release, so a refused or clamped write snaps back.
 | Lighting | `/etc/armada/rgb.json` | file watch | session socket `set_rgb` |
 | Bottom screen brightness | `/etc/armada/bottom-screen-brightness` | file watch | session socket `set_bottom_screen_brightness` |
 | Top screen brightness | Steam, mirrored to `/run/armada/steam-state.json` by Armada Control | file watch | session socket `request_steam_brightness`, applied by Armada Control through Steam |
+| Text field selected on the top screen | Steam's on-screen keyboard state, mirrored to `/run/armada/steam-state.json` by Armada Control | file watch | session socket `steam_keyboard`, applied by Armada Control through Steam |
 | Screen buttons | `/etc/armada/buttons.json` | file watch | session socket `set_buttons` |
 | Bottom screen app | `/etc/armada/bottom-shell` | file watch | session socket `set_bottom_shell` |
 | Game settings (all games, or one) | `game-tweaks.json` (factory under `/usr/share`, changes in `/etc`) | file watch | session socket `patch_tweaks`; a running game's cores, priority and scheduler follow through `reapply_perf` |
@@ -66,8 +68,7 @@ Not on the dashboard: Steam's own per-game settings (compatibility tool,
 resolution, default Proton, low-power downloads), which only Armada Control's
 frontend can set through Steam; and stick calibration, refresh-rate calibration
 and sleep logs, which Armada Control runs as root and step through
-interactively. Environment variables show read-only, since adding one needs a
-keyboard.
+interactively.
 
 Steam owns the top screen's brightness and keeps its own slider value, so the
 dashboard never writes that backlight. Armada Control's frontend
@@ -75,8 +76,34 @@ dashboard never writes that backlight. Armada Control's frontend
 changes, reports them, and applies the dashboard's requests with
 `SetBrightness`. If Steam lacks that API the top-screen slider stays hidden.
 
-Dashboard preferences (dim timeout, start tab, clock format, temperature unit)
-are the dashboard's own and live in `~/.config/armada/dashboard.json`.
+Dashboard preferences (dim timeout, start tab, clock format, temperature unit,
+keyboard for text boxes) are the dashboard's own and live in `~/.config/armada/dashboard.json`.
+
+## Keyboard and trackpad
+
+The Keys tab types and points on the top screen through two uinput devices
+(`armada_dashboard/virtual_input.py`). Only the top screen's gamescope reads
+input devices, so nothing lands on the bottom screen. Keys go down and up with
+the finger and use a US layout.
+
+The tab opens by itself when a text field is selected and returns to the
+earlier tab afterwards. Steam decides when that is: it opens its on-screen
+keyboard for its own fields, for games that ask through Steamworks, and for GTK
+and Qt apps, which Game Mode runs with Steam's input method. A program that
+does none of these needs the tab opened by hand. Armada Control's frontend
+(`src/lib/steamKeyboard.ts`) follows that keyboard's state.
+
+While the dashboard has claimed the keyboard, Steam's is made invisible but
+stays open, because closing it ends the text entry. A controller press shows it
+again for that field, as does leaving the Keys tab. A claim ends with the
+dashboard's process. Enter goes through Steam's keyboard, which submits fields
+and ends a game's text entry; other keys are plain key events.
+
+`steamKeyboard.ts` relies on names inside the Steam client:
+`VirtualKeyboardManager`, its `IsShowingVirtualKeyboard`,
+`HandleVirtualKeyDown` and `SetVirtualKeyboardHidden`, the `data-key-row`
+attribute and the `vgp_onbuttondown` event. If the first two change, the tab
+only opens by hand.
 
 ## Screen buttons
 
@@ -135,7 +162,10 @@ whatever size the panel reports. Input is touch only, with no hover states.
 
 Motion follows the Steam client: transforms over 300 ms and opacity over
 100 ms (out) or 300 ms (in), on Steam's `cubic-bezier(0.16, 0.86, 0.43, 0.99)`
-(`Theme.ease`). Tabs sit along the bottom; pages slide sideways in the
+(`Theme.ease`). Colors, control sizes, corner radii and the toggle, slider and
+list curves in `Theme.qml` and the controls come from the Steam client's own
+stylesheets. Its font, Motiva Sans, is not installed as a file, so text falls
+back to Noto Sans. Tabs sit along the bottom; pages slide sideways in the
 direction of travel.
 
 ## Not done yet
@@ -167,3 +197,8 @@ installs. Check, in order:
 6. "Nothing" really disables a button (an empty `target_events`).
 7. Wi-Fi, Bluetooth and the microphone toggles work.
 8. CPU use of `armada-dashboard` while a game runs stays low.
+9. Selecting Steam's search field opens the Keys tab, hides Steam's keyboard,
+   types, and returns to the earlier tab on leaving the field. Repeat in a game
+   that opens Steam's keyboard.
+10. Holding a key repeats it, and the trackpad moves, clicks and scrolls on the
+   top screen only.

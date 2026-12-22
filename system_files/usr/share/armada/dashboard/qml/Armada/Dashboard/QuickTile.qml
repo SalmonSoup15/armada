@@ -10,21 +10,10 @@ Rectangle {
 
     implicitWidth: Theme.u(120)
     implicitHeight: Theme.u(58)
-    radius: Theme.radiusLarge
+    radius: Theme.radius
     opacity: enabled ? 1 : 0.5
-    color: active ? Theme.accent : Theme.cardRaised
+    color: active ? Theme.accent : Theme.track
     Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
-
-    Rectangle {
-        anchors.fill: parent
-        radius: parent.radius
-        opacity: tile.active ? 1 : 0
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#33ffffff" }
-            GradientStop { position: 1; color: "#00ffffff" }
-        }
-        Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
-    }
 
     Icon {
         id: glyph
@@ -49,7 +38,7 @@ Rectangle {
             width: parent.width
             text: tile.status
             size: 12
-            color: tile.active ? "#dceeff" : Theme.text3
+            color: tile.active ? "#dceeff" : Theme.text2
         }
     }
 

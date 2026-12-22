@@ -4,6 +4,8 @@ Rectangle {
     id: card
     property string title
     property string trailing
+    property bool help: false
+    signal helpRequested()
     property real padding: Theme.u(12)
     property color tint: "transparent"
     default property alias contents: body.data
@@ -36,6 +38,8 @@ Rectangle {
             visible: card.title !== ""
             text: card.title
             trailing: card.trailing
+            help: card.help
+            onHelpRequested: card.helpRequested()
         }
     }
 }

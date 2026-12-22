@@ -13,6 +13,7 @@ Item {
     // A fixed column left of the scrolling content, as in Steam's settings.
     property alias rail: railColumn.data
     property real railWidth: 0
+    property bool scrolls: true
 
     function scrollToTop() { flick.contentY = 0 }
 
@@ -42,6 +43,7 @@ Item {
         contentHeight: column.implicitHeight + Theme.u(20)
         boundsBehavior: Flickable.DragOverBounds
         flickableDirection: Flickable.VerticalFlick
+        interactive: page.scrolls
         clip: true
 
         Column {

@@ -21,6 +21,8 @@ Window {
     onHeightChanged: Theme.scale = 1.9 * Math.min(width / 1240, height / 1080)
     Binding { target: Theme; property: "fahrenheit"; value: win.backend.fahrenheit }
     Binding { target: Theme; property: "clock24"; value: win.backend.clock24 }
+    Binding { target: win.backend; property: "asleep"; value: win.blanked }
+    Binding { target: win.backend; property: "audioShown"; value: win.currentIndex === 0 }
 
     Timer {
         id: idle
@@ -34,14 +36,83 @@ Window {
         { title: "Performance", short: "Power", icon: "gauge" },
         { title: "Lighting", short: "LEDs", icon: "bulb" },
         { title: "Performance Monitor", short: "Monitor", icon: "chart" },
-        { title: "Settings", short: "Settings", icon: "sliders" }
+        { title: "Settings", short: "Settings", icon: "sliders" },
+        { title: "Keyboard and Trackpad", short: "Keys", icon: "keyboard" }
     ]
 
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.bgTop }
-            GradientStop { position: 0.45; color: Theme.bg }
+    // The keyboard tab opens while Steam wants a keyboard, then gives way to
+    // whatever was showing. Leaving it early hands that field back to Steam.
+    readonly property int keyboardTab: 5
+    property int returnIndex: backend.startPage === keyboardTab ? 0 : backend.startPage
+    property bool declined: false
+    property var before: null
+    readonly property bool keyboardClaimed: backend.autoKeyboard && backend.inputAvailable && !declined
+    onKeyboardClaimedChanged: backend.claimSteamKeyboard(keyboardClaimed)
+    Component.onCompleted: {
+        backend.claimSteamKeyboard(keyboardClaimed);
+        followSteamKeyboard();
+    }
+
+    function openKeyboard() {
+        if (before === null)
+            before = { index: currentIndex, mode: keyboardPage.mode, blanked: blanked };
+        if (currentIndex !== keyboardTab)
+            returnIndex = currentIndex;
+        keyboardPage.mode = 0;
+        currentIndex = keyboardTab;
+        blanked = false;
+        if (idle.running)
+            idle.restart();
+    }
+    function followSteamKeyboard() {
+        if (backend.steamKeyboard) {
+            keyboardGone.stop();
+            if (keyboardClaimed)
+                openKeyboard();
+        } else {
+            keyboardGone.restart();
+        }
+    }
+    function selectTab(index) {
+        const from = currentIndex;
+        if (index === from)
+            return;
+        if (index === keyboardTab) {
+            declined = false;
+            if (backend.steamKeyboard) {
+                openKeyboard();
+                return;
+            }
+            returnIndex = from;
+        } else if (from === keyboardTab) {
+            declined = backend.steamKeyboard;
+            before = null;
+        }
+        currentIndex = index;
+    }
+    function closeKeyboard() {
+        if (backend.steamKeyboard && !declined)
+            backend.steamKeyboardCommand("close");
+        else
+            currentIndex = returnIndex;
+    }
+    Connections {
+        target: win.backend
+        function onSteamKeyboardChanged() { win.followSteamKeyboard() }
+    }
+    // Steam closes and reopens its keyboard when focus moves between fields.
+    Timer {
+        id: keyboardGone
+        interval: 250
+        onTriggered: {
+            win.declined = false;
+            const last = win.before;
+            win.before = null;
+            if (last === null || win.currentIndex !== win.keyboardTab)
+                return;
+            win.currentIndex = last.index;
+            keyboardPage.mode = last.mode;
+            win.blanked = last.blanked;
         }
     }
 
@@ -53,7 +124,8 @@ Window {
         height: Theme.u(60)
         tabs: win.tabs
         currentIndex: win.currentIndex
-        onSelected: i => win.currentIndex = i
+        enabled: !win.blanked
+        onSelected: i => win.selectTab(i)
     }
 
     Item {
@@ -93,7 +165,7 @@ Window {
                 width: mockLabel.implicitWidth + Theme.u(14)
                 height: Theme.u(22)
                 radius: height / 2
-                color: "#33e7a33e"
+                color: "#33ffc82c"
                 Label { id: mockLabel; anchors.centerIn: parent; text: "MOCK DATA"; size: 10; strong: true; color: Theme.warn }
             }
             Icon {
@@ -128,7 +200,8 @@ Window {
                 text: Theme.clock(now)
                 Timer {
                     interval: 1000
-                    running: true
+                    running: !win.blanked
+                    triggeredOnStart: true
                     repeat: true
                     onTriggered: clock.now = new Date()
                 }
@@ -145,15 +218,23 @@ Window {
         anchors.leftMargin: Theme.u(16)
         anchors.rightMargin: Theme.u(16)
         clip: true
+        enabled: !win.blanked
 
         QuickPage { anchors.fill: parent; pageIndex: 0; currentIndex: win.currentIndex; backend: win.backend; onBlankRequested: win.blanked = true }
         PerformancePage { anchors.fill: parent; pageIndex: 1; currentIndex: win.currentIndex; backend: win.backend }
         LightingPage { anchors.fill: parent; pageIndex: 2; currentIndex: win.currentIndex; backend: win.backend }
         MonitorPage { anchors.fill: parent; pageIndex: 3; currentIndex: win.currentIndex; backend: win.backend }
         SettingsPage { anchors.fill: parent; pageIndex: 4; currentIndex: win.currentIndex; backend: win.backend }
+        KeyboardPage {
+            id: keyboardPage
+            objectName: "keyboard-page"
+            anchors.fill: parent
+            pageIndex: win.keyboardTab
+            currentIndex: win.currentIndex
+            backend: win.backend
+            onCloseRequested: win.closeKeyboard()
+        }
     }
-
-
 
     // Black draws no power on an OLED panel; any tap brings the dashboard back.
     Rectangle {

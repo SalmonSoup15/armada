@@ -45,7 +45,8 @@ export const setPanel = (attr: PanelAttr, value: number) => call<[PanelAttr, num
 export const savePanel = (attr: PanelAttr) => call<[PanelAttr], { saved: number | null }>("save_panel", attr);
 export const setBottomScreenEnabled = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_enabled", enabled);
 export const setBottomShell = (shell: string) => call<[string], string>("set_bottom_shell", shell);
-export const steamBridge = (brightness: number | null) => call<[number | null], number | null>("steam_bridge", brightness);
+export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null } };
+export const steamBridge = (brightness: number | null, keyboard: boolean) => call<[number | null, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard);
 export const setBottomScreenBrightness = (brightness: number) => call<[number], number>("set_bottom_screen_brightness", brightness);
 export const getBottomScreenActive = () => call<[], boolean>("get_bottom_screen_active");
 export const setCompanionLocked = (locked: boolean) => call<[boolean], boolean>("set_companion_locked", locked);

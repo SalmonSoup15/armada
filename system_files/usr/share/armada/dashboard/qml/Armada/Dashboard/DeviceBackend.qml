@@ -117,6 +117,24 @@ QtObject {
     property int startPage: 0
     property bool clock24: false
     property bool fahrenheit: false
+    property bool autoKeyboard: true
+
+    // Typing on the top screen. Steam says when a text field wants a keyboard,
+    // through the same mirror as its brightness.
+    property bool inputAvailable: false
+    property bool steamKeyboard: false
+    property bool keyboardClaim: false
+    function openInput() { if (inputAvailable) bridge.inputOpen() }
+    function sendKey(code, down) { bridge.inputKey(code, down) }
+    function movePointer(dx, dy) { bridge.inputMove(dx, dy) }
+    function scrollWheel(dx, dy) { bridge.inputScroll(dx, dy) }
+    function releaseInput() { bridge.inputRelease() }
+    function claimSteamKeyboard(claimed) {
+        keyboardClaim = claimed;
+        if (sessionAvailable)
+            session("steam_keyboard", { claimed: claimed });
+    }
+    function steamKeyboardCommand(command) { session("steam_keyboard", { claimed: keyboardClaim, command: command }) }
 
     function session(action, payload, tag) {
         bridge.sessionCall(action, payload || {}, tag || action);
@@ -158,12 +176,17 @@ QtObject {
             if (points.length)
                 curves[section.slice(10)] = { label: ini[section].label || section.slice(10), points: points };
         }
+        loadPowerLimits(ini);
+        const policies = options.power.cpuPolicies;
+        const fastest = policies[policies.length - 1];
         const info = {};
         for (const id of ["eco", "balanced", "performance", "overclock"]) {
             if (id === "overclock" && !ini["profile.overclock"])
                 continue;
             const p = ini["profile." + id] || {};
-            const cpuMax = parseFloat(p.cpu_max || "1");
+            // Underclock caps replace cpu_max, so report what the fastest cores may reach.
+            const cpuMax = fastest ? Math.min(1, powerLimits[id].cpuMaxKhz[fastest.id] / fastest.khz[fastest.khz.length - 1])
+                                   : parseFloat(p.cpu_max || "1");
             const gpuMax = parseFloat(p.gpu_max || "1");
             let curve = (p.fan_curve || "").toLowerCase();
             // Armada Control can give a profile its own curve inline, as "temp:pwm,...".
@@ -188,7 +211,6 @@ QtObject {
         }
         if (Object.keys(curves).length)
             fanCurves = curves;
-        loadPowerLimits(ini);
         profileInfo = info;
         fanCurve = info[profile] ? info[profile].fanCurve : fanCurve;
     }
@@ -286,6 +308,7 @@ QtObject {
         brightnessAvailable = typeof state.brightness === "number";
         if (brightnessAvailable)
             brightness = state.brightness;
+        steamKeyboard = state.keyboard === true;
     }
     property Throttle brightnessWrites: Throttle {
         onFire: value => backend.session("request_steam_brightness", { brightness: value })
@@ -314,10 +337,12 @@ QtObject {
         startPage = typeof p.startPage === "number" ? p.startPage : 0;
         clock24 = p.clock24 === true;
         fahrenheit = p.fahrenheit === true;
+        autoKeyboard = p.autoKeyboard !== false;
     }
     function setPref(key, value) {
         backend[key] = value;
-        bridge.writeJson(prefsFile, { dimSeconds: dimSeconds, startPage: startPage, clock24: clock24, fahrenheit: fahrenheit });
+        bridge.writeJson(prefsFile, { dimSeconds: dimSeconds, startPage: startPage, clock24: clock24, fahrenheit: fahrenheit,
+                                       autoKeyboard: autoKeyboard });
     }
 
     // Everything else Armada Control sets. Choices come from the same files and
@@ -486,7 +511,7 @@ QtObject {
                 }
             }
         }
-        gameName = name || "Non-Steam game";
+        gameName = name || bridge.shortcutName(gameAppid) || "Non-Steam game";
     }
 
     // Network, Bluetooth and audio: the same services Steam uses
@@ -552,8 +577,28 @@ QtObject {
         return isNaN(v) ? 0 : v / divisor;
     }
 
+    // Set by the window: nothing is polled behind a dark screen.
+    property bool asleep: false
+    property bool audioShown: true
+    onAudioShownChanged: if (audioShown && !asleep) loadAudio()
+    property real sampledAt: 0
+
+    function start() {
+        sessionAvailable = bridge.sessionAvailable();
+        if (!sessionAvailable)
+            return;
+        loadButtons();
+        loadSystem();
+        loadOverclock();
+        session("steam_keyboard", { claimed: keyboardClaim });
+    }
+
     function sample() {
-        const s = bridge.sample(sampleInterval / 1000);
+        if (!sessionAvailable)
+            start();
+        const now = Date.now();
+        const s = bridge.sample(sampledAt ? (now - sampledAt) / 1000 : 0);
+        sampledAt = now;
         for (const key in s)
             backend[key] = s[key];
         const n = cpuPolicies.length;
@@ -568,7 +613,8 @@ QtObject {
             gameSeconds = Math.max(0, Date.now() / 1000 - gameStart);
         // PipeWire and the game process have no change signal here; poll them slowly.
         if (tick % 2 === 0) {
-            loadAudio();
+            if (audioShown)
+                loadAudio();
             loadGame();
         }
         tick++;
@@ -577,8 +623,9 @@ QtObject {
 
     property Timer sampler: Timer {
         interval: backend.sampleInterval
-        running: true
+        running: !backend.asleep
         repeat: true
+        triggeredOnStart: true
         onTriggered: backend.sample()
     }
 
@@ -669,21 +716,16 @@ QtObject {
             gpuClockSteps = bridge.readText(gpuDevfreq + "/available_frequencies").trim().split(/\s+/)
                 .map(Number).filter(v => v > 0).map(v => Math.round(v / 1000000)).sort((a, b) => a - b);
 
-        sessionAvailable = bridge.sessionAvailable();
+        inputAvailable = bridge.inputAvailable();
         prefsFile = bridge.home() + "/.config/armada/dashboard.json";
         armadaVersion = bridge.readText("/usr/lib/armada/version").trim();
         loadPrefs();
         loadSteamState();
         loadBottomShell();
-        if (sessionAvailable)
-            loadButtons();
 
         options = bridge.armadaOptions(parsed);
         loadTweaks();
-        if (sessionAvailable) {
-            loadSystem();
-            loadOverclock();
-        }
+        start();
         loadPowerConfig();
         applyPower(bridge.powerProperties());
         loadRgb();
@@ -698,6 +740,5 @@ QtObject {
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);
         bridge.dbusWatch("system", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1");
-        sample();
     }
 }

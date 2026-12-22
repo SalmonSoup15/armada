@@ -43,7 +43,6 @@ Column {
 
         ToggleRow {
             label: "Swipe gestures"
-            description: "Swipe in from the screen edges in Game Mode"
             checked: section.system.swipe === true
             onToggled: on => section.backend.setSystem("swipe", on)
         }

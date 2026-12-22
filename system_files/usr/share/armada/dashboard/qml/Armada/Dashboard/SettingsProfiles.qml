@@ -10,6 +10,7 @@ Column {
     spacing: Theme.u(10)
 
     readonly property var power: backend.options.power
+    readonly property var governors: Theme.sortGovernors(power.governors)
     // Steps above stock are offered only in the Overclocked profile, as the daemon enforces.
     readonly property var gpuSteps: profile === "overclock" || !power.gpuStockMhz ? power.gpuMhz
                                     : power.gpuMhz.filter(mhz => mhz <= power.gpuStockMhz)
@@ -46,6 +47,13 @@ Column {
         }
     }
 
+    CpuHelp {
+        id: cpuHelp
+        objectName: "cpu-help"
+        power: section.power
+        onDismissed: open = false
+    }
+
     OverclockTuning {
         visible: section.profile === "overclock"
         backend: section.backend
@@ -54,22 +62,24 @@ Column {
     Card {
         width: parent.width
         title: "CPU"
+        help: section.governors.length > 0
+        onHelpRequested: cpuHelp.open = true
         enabled: backend.settingsWritable
         opacity: enabled ? 1 : 0.5
         spacing: Theme.u(10)
 
         Choice {
-            visible: section.power.governors.length > 0
+            visible: section.governors.length > 0
             title: "Governor"
-            model: section.power.governors
-            currentIndex: section.power.governors.indexOf(section.limits.governor)
-            onActivated: i => section.backend.setProfileLimits(section.profile, { governor: section.power.governors[i] })
+            model: section.governors.map(Theme.capital)
+            currentIndex: section.governors.indexOf(section.limits.governor)
+            onActivated: i => section.backend.setProfileLimits(section.profile, { governor: section.governors[i] })
         }
         Choice {
             objectName: "choice-underclock"
             visible: section.levels.length > 1
             title: "Underclock"
-            model: section.levels.map(l => l.charAt(0).toUpperCase() + l.slice(1))
+            model: section.levels.map(Theme.capital)
             currentIndex: Math.max(0, section.levels.indexOf(section.limits.underclock))
             onActivated: i => {
                 // Custom keeps the current caps and lets the sliders below move them.

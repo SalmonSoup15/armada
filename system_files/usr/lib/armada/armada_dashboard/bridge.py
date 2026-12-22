@@ -5,6 +5,7 @@ place Steam's Quick Access Menu or Armada Control also writes, and every
 change is written back there, so all three stay in step.
 """
 import glob
+import itertools
 import json
 import os
 import queue
@@ -23,6 +24,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 from PySide6.QtCore import QAbstractEventDispatcher, QFileSystemWatcher, QObject, QTimer, Signal, Slot  # noqa: E402
 
 from . import options  # noqa: E402
+from .virtual_input import VirtualInput  # noqa: E402
 
 POWER_NAME = "org.armada.Power"
 POWER_PATH = "/org/armada/Power"
@@ -100,6 +102,7 @@ class Bridge(QObject):
         self.gpu_scan_at = 0.0
         self.gpu_scanning = False
         self.session_queue = None
+        self.input = VirtualInput()
         # Gio delivers D-Bus signals on the GLib main context. Qt runs that
         # context itself only with its GLib event dispatcher.
         dispatcher = QAbstractEventDispatcher.instance()
@@ -401,19 +404,60 @@ class Bridge(QObject):
 
     @Slot(str, "QVariantMap", str)
     def sessionCall(self, action, payload, tag):
-        # One worker keeps requests in the order they were made.
+        # One worker keeps changes in order; they go ahead of waiting reads, which can take seconds.
         if self.session_queue is None:
-            self.session_queue = queue.Queue()
+            self.session_queue = queue.PriorityQueue()
+            self.session_order = itertools.count()
+            self.session_reads = set()
             threading.Thread(target=self._session_worker, daemon=True).start()
-        self.session_queue.put((action, payload, tag))
+        read = action.startswith("get_")
+        if read:
+            if tag in self.session_reads:
+                return
+            self.session_reads.add(tag)
+        self.session_queue.put((read, next(self.session_order), action, payload, tag))
 
     def _session_worker(self):
         while True:
-            action, payload, tag = self.session_queue.get()
+            read, _order, action, payload, tag = self.session_queue.get()
+            if read:
+                self.session_reads.discard(tag)
             try:
                 self.sessionDone.emit(tag, True, session_request(action, payload))
             except (OSError, ValueError, RuntimeError) as e:
                 self.sessionDone.emit(tag, False, str(e))
+
+    # Typing and pointing on the top screen
+
+    @Slot(result=bool)
+    def inputAvailable(self):
+        return self.input.available()
+
+    def _input(self, action, *args):
+        try:
+            getattr(self.input, action)(*args)
+        except OSError as e:
+            print(f"armada-dashboard: virtual input failed: {e}", file=sys.stderr)
+
+    @Slot()
+    def inputOpen(self):
+        self._input("open")
+
+    @Slot(int, bool)
+    def inputKey(self, code, down):
+        self._input("key", code, down)
+
+    @Slot(float, float)
+    def inputMove(self, dx, dy):
+        self._input("move", dx, dy)
+
+    @Slot(float, float)
+    def inputScroll(self, dx, dy):
+        self._input("scroll", dx, dy)
+
+    @Slot()
+    def inputRelease(self):
+        self._input("release_all")
 
     @Slot(str, "QVariantMap", result=bool)
     def writeJson(self, p, value):
@@ -463,6 +507,10 @@ class Bridge(QObject):
     @Slot("QVariantMap", result="QVariantMap")
     def armadaOptions(self, env):
         return options.options(self.path, dict(env), self.glob, self.home())
+
+    @Slot(str, result=str)
+    def shortcutName(self, appid):
+        return options.shortcut_name(self.home(), appid)
 
     @Slot(result="QVariantMap")
     def gameTweaks(self):

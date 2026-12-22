@@ -36,10 +36,11 @@ Item {
         id: caption
         anchors.left: glyph.visible ? glyph.right : parent.left
         anchors.leftMargin: glyph.visible ? Theme.u(10) : 0
-        width: row.compact ? Theme.u(118) : implicitWidth
+        width: row.compact ? Theme.u(124) : implicitWidth
         height: row.lineH
         text: row.label
-        size: 15
+        size: 16
+        color: Theme.textBody
     }
     Label {
         id: valueText
@@ -50,7 +51,7 @@ Item {
         text: row.format(slider.value)
         size: 15
         strong: true
-        color: slider.pressed ? Theme.accentBright : Theme.text2
+        color: slider.pressed ? Theme.text : Theme.text2
         Behavior on color { ColorAnimation { duration: Theme.durFast } }
     }
 

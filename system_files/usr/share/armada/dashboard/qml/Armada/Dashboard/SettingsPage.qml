@@ -8,12 +8,12 @@ Page {
     property string category: "game"
 
     readonly property var categories: [
-        { id: "game", label: "Games", icon: "gamepad" },
+        { id: "game", label: "Games", icon: "library" },
         { id: "profiles", label: "Profiles", icon: "gauge" },
-        { id: "controller", label: "Controller", icon: "bolt" },
+        { id: "controller", label: "Controller", icon: "gamepad" },
         { id: "system", label: "System", icon: "power" },
         { id: "screens", label: "Screens", icon: "display" },
-        { id: "about", label: "About", icon: "sliders" }
+        { id: "about", label: "About", icon: "info" }
     ]
 
     railWidth: Theme.u(128)
@@ -111,7 +111,7 @@ Page {
                             width: Math.max(Theme.u(96), actionLabel.implicitWidth + Theme.u(28))
                             height: Theme.u(44)
                             radius: Theme.radius
-                            color: current ? Theme.accent : Theme.cardRaised
+                            color: current ? Theme.accent : Theme.track
                             Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
                             Label {
                                 id: actionLabel
@@ -144,19 +144,11 @@ Page {
             description: "Back to what each button does out of the box"
             icon: "reset"
             divider: false
-            Rectangle {
-                width: Theme.u(96)
-                height: Theme.u(40)
-                radius: Theme.radius
-                color: Theme.cardRaised
-                Label { anchors.centerIn: parent; text: "Reset"; size: 14 }
-                opacity: resetTap.pressed ? 0.6 : 1
-                TapHandler {
-                    id: resetTap
-                    onTapped: {
-                        page.corner = "";
-                        page.backend.resetButtons();
-                    }
+            SteamButton {
+                text: "Reset"
+                onClicked: {
+                    page.corner = "";
+                    page.backend.resetButtons();
                 }
             }
         }
@@ -185,9 +177,19 @@ Page {
 
         Label { text: "Open on"; size: 13; color: Theme.text3 }
         SegmentedControl {
-            model: ["Quick", "Power", "LEDs", "Monitor"]
-            currentIndex: Math.min(3, page.backend.startPage)
+            model: ["Quick", "Power", "LEDs", "Monitor", "Settings", "Keys"]
+            currentIndex: Math.min(5, page.backend.startPage)
             onActivated: i => page.backend.setPref("startPage", i)
+        }
+
+        ToggleRow {
+            objectName: "toggle-auto-keyboard"
+            visible: page.backend.inputAvailable
+            label: "Keyboard for text boxes"
+            description: "Opens here when you select one, in place of Steam's keyboard on the top screen"
+            icon: "keyboard"
+            checked: page.backend.autoKeyboard
+            onToggled: on => page.backend.setPref("autoKeyboard", on)
         }
 
         ConfirmRow {

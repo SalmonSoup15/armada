@@ -168,8 +168,8 @@ class Plugin:
     async def set_bottom_shell(self, shell):
         return await asyncio.to_thread(set_bottom_shell, shell)
 
-    async def steam_bridge(self, brightness):
-        return await asyncio.to_thread(exchange_steam_state, brightness)
+    async def steam_bridge(self, brightness, keyboard):
+        return await asyncio.to_thread(exchange_steam_state, brightness, keyboard)
 
     async def set_companion_locked(self, locked):
         return await asyncio.to_thread(set_companion_locked, locked)

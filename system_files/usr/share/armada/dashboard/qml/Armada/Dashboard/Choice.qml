@@ -13,7 +13,7 @@ Column {
     spacing: Theme.u(6)
     opacity: enabled ? 1 : 0.5
 
-    Label { text: choice.title; size: 13; color: Theme.text3; visible: choice.title !== "" }
+    Label { text: choice.title; size: 14; color: Theme.text2; visible: choice.title !== "" }
     SegmentedControl {
         width: parent.width
         model: choice.model

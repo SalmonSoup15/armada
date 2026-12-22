@@ -11,7 +11,7 @@ Rectangle {
 
     implicitHeight: Theme.u(84)
     radius: Theme.radius
-    color: Theme.cardRaised
+    color: Theme.track
 
     Icon {
         id: glyph

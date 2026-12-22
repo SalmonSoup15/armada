@@ -9,34 +9,44 @@ Rectangle {
     width: parent ? parent.width : implicitWidth
     implicitHeight: Theme.u(42)
     radius: Theme.radius
-    color: Theme.well
+    color: "#2a2e36"
+    border.width: 1
+    border.color: Theme.divider
 
-    readonly property real segment: (width - Theme.u(8)) / Math.max(1, model.length)
+    readonly property real segment: width / Math.max(1, model.length)
 
     Rectangle {
         id: pill
-        y: Theme.u(4)
-        height: parent.height - Theme.u(8)
+        z: 1
+        height: parent.height
         width: root.segment
-        x: Theme.u(4) + root.currentIndex * root.segment
-        radius: Theme.radius - Theme.u(2)
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.accentBright }
-            GradientStop { position: 1; color: Theme.accent }
-        }
+        x: root.currentIndex * root.segment
+        radius: Theme.radius
+        color: Theme.accent
         Behavior on x { NumberAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
     }
 
+    Repeater {
+        model: Math.max(0, root.model.length - 1)
+        Rectangle {
+            required property int index
+            x: (index + 1) * root.segment
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1
+            height: root.height * 0.6
+            color: Theme.cardRaised
+        }
+    }
+
     Row {
-        x: Theme.u(4)
-        y: Theme.u(4)
+        z: 2
         Repeater {
             model: root.model
             Item {
                 required property int index
                 required property var modelData
                 width: root.segment
-                height: root.height - Theme.u(8)
+                height: root.height
                 opacity: tap.pressed ? 0.6 : 1
                 Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
 
@@ -44,7 +54,6 @@ Rectangle {
                     anchors.centerIn: parent
                     text: parent.modelData
                     size: 14
-                    strong: parent.index === root.currentIndex
                     color: parent.index === root.currentIndex ? "#ffffff" : Theme.text2
                     Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
                 }

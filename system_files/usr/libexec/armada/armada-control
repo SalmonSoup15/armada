@@ -61,6 +61,8 @@ BOTTOM_SHELL_PATH = Path("/etc/armada/bottom-shell")
 BOTTOM_SHELLS = ("dashboard", "plasma")
 # Read by Armada Control's frontend, which applies them through Steam.
 STEAM_REQUESTS_PATH = Path("/run/armada/steam-requests.json")
+STEAM_KEYBOARD_PATH = Path("/run/armada/steam-keyboard.json")
+STEAM_KEYBOARD_COMMANDS = ("enter", "close")
 INPUTPLUMBER = "org.shadowblip.InputPlumber"
 COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
 INPUTPLUMBER_MANAGER = "/org/shadowblip/InputPlumber/Manager"
@@ -1123,6 +1125,21 @@ def action_request_steam_brightness(request):
     return {"brightness": brightness}
 
 
+def action_steam_keyboard(request, pid):
+    claimed = request.get("claimed")
+    command = request.get("command")
+    if not isinstance(claimed, bool):
+        raise ValueError("claimed must be true or false")
+    if command is not None and command not in STEAM_KEYBOARD_COMMANDS:
+        raise ValueError("invalid keyboard command")
+    # A claim lasts only as long as the process that made it.
+    state = {"claimed": claimed, "pid": pid}
+    if command is not None:
+        state.update(seq=time.time_ns(), command=command)
+    atomic_write(STEAM_KEYBOARD_PATH, json.dumps(state) + "\n")
+    return {"claimed": claimed}
+
+
 def busctl(*args, check=True):
     return subprocess.run(["/usr/bin/busctl", "--system", *args], capture_output=True, text=True,
                           timeout=5, check=check).stdout
@@ -1685,6 +1702,8 @@ def handle_session(request, conn):
         return PERF.game_launched(appid, pid)
     if action == "reapply_perf":
         return PERF.reapply()
+    if action == "steam_keyboard":
+        return action_steam_keyboard(request, pid)
     # Settings the bottom-screen dashboard changes; each validates its payload.
     handler = SESSION_SETTINGS.get(action)
     if handler is not None:

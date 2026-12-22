@@ -31,13 +31,13 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.u(2)
 
-        Label { width: parent.width; text: row.label; size: 15 }
+        Label { width: parent.width; text: row.label; size: 16; color: Theme.textBody }
         Label {
             width: parent.width
             visible: row.description !== ""
             text: row.description
             size: 12
-            color: Theme.text3
+            color: Theme.text2
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
         }

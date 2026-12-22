@@ -7,30 +7,33 @@ QtObject {
     property real scale: 1.9
     function u(v) { return Math.round(v * scale) }
 
-    readonly property color bg: "#0b0e13"
-    readonly property color bgTop: "#131922"
-    readonly property color rail: "#0e1218"
-    readonly property color card: "#1b2028"
-    readonly property color cardRaised: "#252b35"
-    readonly property color well: "#10141a"
-    readonly property color divider: "#14ffffff"
-    readonly property color track: "#3a404b"
+    // Steam client UI colors, from its stylesheets.
+    readonly property color bg: "#0e141b"
+    readonly property color card: "#23262e"
+    readonly property color cardRaised: "#3d4450"
+    readonly property color well: "#0e141b"
+    readonly property color divider: "#1affffff"
+    readonly property color track: "#26ffffff"
     readonly property color accent: "#1a9fff"
     readonly property color accentBright: "#5cbcff"
     readonly property color accentDeep: "#0b5fa8"
     readonly property color text: "#ffffff"
-    readonly property color text2: "#c3c8ce"
+    readonly property color textBody: "#dcdedf"
+    readonly property color text2: "#b8bcbf"
     readonly property color text3: "#8b929a"
     readonly property color good: "#59bf40"
-    readonly property color warn: "#e7a33e"
-    readonly property color hot: "#e2443a"
+    readonly property color warn: "#ffc82c"
+    readonly property color hot: "#d94126"
 
-    readonly property real radius: u(6)
-    readonly property real radiusLarge: u(10)
+    readonly property real radius: u(2)
+    readonly property real radiusLarge: u(4)
 
-    // Steam client UI timings: opacity .1s/.3s and transform .3s on this curve.
+    // Steam client UI timings: pages on ease, rows and lists on easeRow, toggle knobs on easeKnob.
     readonly property var ease: [0.16, 0.86, 0.43, 0.99, 1, 1]
+    readonly property var easeRow: [0.17, 0.45, 0.14, 0.83, 1, 1]
+    readonly property var easeKnob: [0.1, 0.12, 0.53, 1.72, 1, 1]
     readonly property int durFast: 100
+    readonly property int durRow: 320
     readonly property int durBase: 200
     readonly property int durPage: 300
 
@@ -42,6 +45,15 @@ QtObject {
                 return f;
         return "";
     }
+
+    // Least to most performance; any other governor goes last.
+    readonly property var governorOrder: ["powersave", "conservative", "schedutil", "ondemand", "performance"]
+    function sortGovernors(list) {
+        const rank = g => governorOrder.indexOf(g) < 0 ? governorOrder.length : governorOrder.indexOf(g);
+        return Array.from(list).sort((a, b) => rank(a) - rank(b));
+    }
+
+    function capital(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : "" }
 
     property bool fahrenheit: false
     property bool clock24: false

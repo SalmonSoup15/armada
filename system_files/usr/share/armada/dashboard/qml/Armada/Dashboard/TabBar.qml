@@ -6,7 +6,7 @@ Rectangle {
     property int currentIndex: 0
     signal selected(int index)
 
-    color: Theme.rail
+    color: Theme.bg
     readonly property real cell: width / Math.max(1, tabs.length)
 
     Rectangle {
@@ -17,20 +17,20 @@ Rectangle {
 
     Rectangle {
         id: highlight
-        y: Theme.u(7)
-        height: bar.height - Theme.u(14)
-        width: bar.cell - Theme.u(16)
-        x: bar.currentIndex * bar.cell + Theme.u(8)
-        radius: Theme.radius
-        color: Theme.cardRaised
-        Behavior on x { NumberAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
+        height: bar.height
+        width: bar.cell
+        x: bar.currentIndex * bar.cell
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#001a9fff" }
+            GradientStop { position: 1; color: "#381a9fff" }
+        }
+        Behavior on x { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
 
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            width: parent.width * 0.4
-            height: Theme.u(3)
-            radius: height / 2
+            width: parent.width
+            height: Theme.u(2)
             color: Theme.accent
         }
     }
@@ -53,6 +53,8 @@ Rectangle {
                     anchors.centerIn: parent
                     spacing: Theme.u(8)
                     opacity: tap.pressed ? 0.6 : 1
+                    scale: cellItem.current ? 1.08 : 1
+                    Behavior on scale { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeRow } }
                     Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
 
                     Icon {
@@ -60,15 +62,14 @@ Rectangle {
                         name: cellItem.modelData.icon
                         width: Theme.u(22)
                         height: width
-                        color: cellItem.current ? "#ffffff" : Theme.text3
+                        color: cellItem.current ? "#ffffff" : Theme.text2
                         Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         text: cellItem.modelData.short
                         size: 14
-                        strong: cellItem.current
-                        color: cellItem.current ? "#ffffff" : Theme.text3
+                        color: cellItem.current ? "#ffffff" : Theme.text2
                         Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
                     }
                 }
