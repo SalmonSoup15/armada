@@ -14,6 +14,7 @@ import sys
 import time
 
 sys.path.insert(0, "/usr/lib/armada")
+import armada_epic
 import armada_fex_thunks
 import armada_game_tweaks
 import armada_launch_plugins
@@ -70,10 +71,13 @@ def prepare_appimage_path(args):
     os.environ["PATH"] = os.pathsep.join(paths)
 
 
-def plugin_wrappers(home=None):
+def plugin_wrappers(home=None, skip=()):
     wrappers = []
     for plugin in armada_launch_plugins.declared(home or pathlib.Path.home()):
         if plugin["disabled"]:
+            continue
+        if plugin["name"] in skip:
+            print(f"armada-game-launch: {plugin['name']} skipped: this game uses Easy Anti-Cheat", file=sys.stderr)
             continue
         path = plugin["path"]
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
@@ -86,7 +90,8 @@ def plugin_wrappers(home=None):
 
 def exec_plugin_wrappers(args):
     # wrappers run first, as if typed before this script, so Armada's settings apply last
-    wrappers = plugin_wrappers()
+    # Vela stays out of anti-cheat games, but does not see one kept away from the executable.
+    wrappers = plugin_wrappers(skip=("Vela",) if armada_epic.uses_eac(args, pathlib.Path.home()) else ())
     os.environ[WRAPPED_ENV] = "1"
     for index, wrapper in enumerate(wrappers):
         try:
@@ -101,7 +106,8 @@ def appid():
         value = os.environ.get(key, "").strip()
         # Steam sets STEAM_COMPAT_APP_ID=0 for non-Steam shortcuts.
         if value.isdigit() and value != "0":
-            return value
+            # A shortcut's game ID holds its app ID in the upper half.
+            return str(int(value) >> 32) if int(value) >= 1 << 32 else value
     return None
 
 

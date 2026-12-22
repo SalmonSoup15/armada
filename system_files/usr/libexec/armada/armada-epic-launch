@@ -13,6 +13,7 @@ import time
 
 sys.path.insert(0, "/usr/lib/armada")
 import armada_eac
+import armada_epic
 
 LEGENDARY_GLOBS = (
     "/usr/lib64/heroic/resources/app.asar.unpacked/build/bin/*/linux/legendary",
@@ -20,6 +21,7 @@ LEGENDARY_GLOBS = (
     "/opt/Heroic/resources/app.asar.unpacked/build/bin/*/linux/legendary",
 )
 LEGENDARY_TIMEOUT = 120
+VELA_SWITCHES = ("VELA_NPU", "VELA_NPUSR", "VELA_NPUFG", "VELA_NPUFG_STANDBY")
 # The one-time Epic login and who it belongs to stay out of the log.
 SECRET_PREFIXES = ("-AUTH_PASSWORD=", "-epicusername=", "-epicuserid=")
 
@@ -94,17 +96,6 @@ def game_arguments(info):
     return args
 
 
-def has_eac(game_directory):
-    root = pathlib.Path(game_directory or "")
-    if not root.is_dir():
-        return False
-    for depth in ("", "*/", "*/*/", "*/*/*/"):
-        for match in root.glob(depth + "*"):
-            if match.is_dir() and match.name.lower() == "easyanticheat":
-                return True
-    return False
-
-
 def arm64_proton(env):
     for tool in env.get("STEAM_COMPAT_TOOL_PATHS", "").split(":"):
         if tool and (pathlib.Path(tool) / "files/bin-arm64").is_dir():
@@ -158,8 +149,11 @@ def main(argv):
         log(str(exc))
         return 1
     env = os.environ
-    if has_eac(info.get("game_directory")):
+    if armada_epic.has_eac(info.get("game_directory")):
         prepare_eac(env)
+        # Vela stays out of anti-cheat games, but does not see one kept away from the executable.
+        for key in VELA_SWITCHES:
+            env.pop(key, None)
     log(f"starting {app_name} with {redact(args)}")
     try:
         os.execvp(command[0], command + args)

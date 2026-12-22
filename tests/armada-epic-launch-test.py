@@ -54,7 +54,8 @@ FAKE_GAME = textwrap.dedent("""\
     #!{python}
     import json, os, sys
     keys = ("PROTON_EAC_RUNTIME", "EAC_LAUNCHERDIR", "PROTON_USE_XALIA")
-    json.dump({{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}}}}, open(os.environ["GAME_OUT"], "w"))
+    json.dump({{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}},
+               "vela": sorted(k for k in os.environ if k.startswith("VELA_"))}}, open(os.environ["GAME_OUT"], "w"))
     """)
 
 
@@ -186,6 +187,14 @@ class Launch(unittest.TestCase):
         env = self.game_run()["env"]
         self.assertEqual(env["PROTON_EAC_RUNTIME"], "/custom")
         self.assertEqual(env["PROTON_USE_XALIA"], "1")
+
+    def test_vela_layers_stay_out_of_anti_cheat_games(self):
+        vela = {"VELA_NPU": "1", "VELA_NPUSR": "1", "VELA_NPUFG": "1", "VELA_NPUFG_STANDBY": "1"}
+        self.run_launch(**vela)
+        self.assertEqual(self.game_run()["vela"], sorted(vela))
+        (self.game_dir / "EasyAntiCheat").mkdir()
+        self.run_launch(**vela)
+        self.assertEqual(self.game_run()["vela"], [])
 
     def test_missing_legendary(self):
         result = self.run_launch(ARMADA_LEGENDARY="", PATH="/nonexistent")

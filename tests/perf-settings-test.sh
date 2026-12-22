@@ -271,6 +271,8 @@ try:
     os.environ.update({"STEAM_COMPAT_APP_ID": "0", "SteamAppId": "3715325483"})
     check("shortcut compat app id 0 falls through to SteamAppId",
           launch.appid() == "3715325483")
+    os.environ.update({"SteamAppId": "0", "SteamGameId": str(3715325483 << 32 | 0x02000000)})
+    check("a shortcut's game id gives its app id", launch.appid() == "3715325483")
     os.environ.update({"STEAM_COMPAT_APP_ID": "620", "SteamAppId": "620"})
     check("Steam game uses its compat app id", launch.appid() == "620")
 finally:
@@ -689,6 +691,16 @@ check("plugin wrappers: sorted, ~ and relative paths resolved, bad ones skipped"
       launch.plugin_wrappers(plugin_home) == [vela, lsfg])
 check("a plugin without a name uses its folder",
       [p["name"] for p in armada_launch_plugins.declared(plugin_home)] == ["Vela", "LSFG", "e-noexec", "f-missing"])
+games = pathlib.Path(WORK) / "epic"
+(games / "EasyAntiCheat").mkdir(parents=True)
+legendary = plugin_home / ".config/heroic/legendaryConfig/legendary"
+legendary.mkdir(parents=True)
+(legendary / "installed.json").write_text(json.dumps({"Sugar": {"install_path": str(games)}, "Clean": {"install_path": WORK + "/absent"}}))
+epic = ["/usr/libexec/armada/armada-epic-launch", "Sugar", "proton"]
+check("an Epic game's anti-cheat is found from its launch command", launch.armada_epic.uses_eac(epic, plugin_home))
+check("other launches have none", not any(launch.armada_epic.uses_eac(args, plugin_home) for args in (
+    ["proton", "Sugar"], [epic[0], "Clean", "proton"], [epic[0], "Unknown", "proton"], [epic[0]])))
+check("Vela alone is left out", launch.plugin_wrappers(plugin_home, skip=("Vela",)) == [lsfg])
 check("no plugins dir means no wrappers", launch.plugin_wrappers(pathlib.Path(WORK) / "absent") == [])
 loader = plugin_home / "homebrew/settings/loader.json"
 loader.write_text(json.dumps({"disabled_plugins": ["LSFG"]}))
@@ -708,7 +720,7 @@ with open(os.path.join(os.path.dirname(LIB), "../share/armada/plugin-features"))
     check("the image lists launch.wrapper", "launch.wrapper" in f.read().split())
 
 calls = []
-with patch.object(launch, "plugin_wrappers", lambda: [vela, lsfg]), \
+with patch.object(launch, "plugin_wrappers", lambda **_: [vela, lsfg]), \
         patch.dict(os.environ):
     os.environ.pop(launch.WRAPPED_ENV, None)
     with patch.object(os, "execv", lambda path, argv: calls.append((path, argv, os.environ.get(launch.WRAPPED_ENV)))):
