@@ -132,6 +132,18 @@ def set_gyro_orientation(orientation):
     return call("set_gyro_orientation", orientation=orientation)["orientation"]
 
 
+def rumble_state():
+    try:
+        state = call("get_rumble")
+        return {"supported": bool(state["supported"]), "strength": int(state["strength"])}
+    except Exception:
+        return {"supported": False, "strength": 100}
+
+
+def set_rumble_strength(strength):
+    return int(call("set_rumble_strength", strength=round(strength))["strength"])
+
+
 def set_ssh_enabled(enabled):
     return bool(call("set_ssh_enabled", enabled=bool(enabled)).get("enabled"))
 

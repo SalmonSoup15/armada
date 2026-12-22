@@ -5,7 +5,7 @@ Game Mode. It has five tabs: Quick Settings, Performance (profile, fan, CPU and
 GPU), Lighting, Performance Monitor, and Settings. Settings holds what Armada
 Control offers: game settings for all games or one (FEX preset and switches,
 host thunks, HDR, Turnip, CPU cores, priorities, scheduler), each profile's CPU
-and GPU limits, the charging fan minimum, controller emulation and gyro, USB
+and GPU limits, the charging fan minimum, controller emulation, gyro and vibration strength, USB
 file transfer, swipe gestures, sleep and desktop modes, restarting Game Mode,
 the screen buttons and bottom-screen options.
 
@@ -46,7 +46,7 @@ release, so a refused or clamped write snaps back.
 | Bottom screen app | `/etc/armada/bottom-shell` | file watch | session socket `set_bottom_shell` |
 | Game settings (all games, or one) | `game-tweaks.json` (factory under `/usr/share`, changes in `/etc`) | file watch | session socket `patch_tweaks`; a running game's cores, priority and scheduler follow through `reapply_perf` |
 | Profile limits (governor, underclock, CPU and GPU caps), charging fan minimum | `power-profiles.conf` | file watch | session socket `set_profile_limits`, `set_charging_fan_pwm` |
-| Controller type, gyro | `/etc/armada/controller.conf`, `gyro.conf` | file watch, and the daemon's getters when Settings opens | session socket `set_controller_type`, `set_gyro_enabled`, `set_gyro_orientation` |
+| Controller type, gyro, vibration strength | `/etc/armada/controller.conf`, `gyro.conf`, `rumble.conf` | file watch, and the daemon's getters when Settings opens | session socket `set_controller_type`, `set_gyro_enabled`, `set_gyro_orientation`, `set_rumble_strength` |
 | USB file transfer, swipe gestures, sleep mode, desktop mode, bottom screen on/off | systemd units, `/etc/armada/*.conf`, steamos-manager | file watch, and the daemon's getters when Settings opens | session socket, the same actions Armada Control's backend calls |
 | SSH | `sshd` | the daemon's getter | read-only here |
 | Overclock tuning (devices with `ARMADA_OVERCLOCK=1`) | `/var/lib/armada/overclock.json`, written by `armada-overclock-tune` | file watch, and the daemon every 2 s while tuning runs | session socket `start_overclock_tune`, `cancel_overclock_tune`, `reset_overclock_tune`; the tuner, not the caller, decides the clocks |

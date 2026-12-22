@@ -1,11 +1,13 @@
 import QtQuick
 
-// Armada Control's Controller tab: InputPlumber's emulated controller and the gyro.
+// Armada Control's Controller tab: InputPlumber's emulated controller, the gyro and vibration.
 Column {
     id: section
     required property QtObject backend
     width: parent ? parent.width : 0
     spacing: Theme.u(10)
+
+    Throttle { id: rumbleWrites; onFire: v => section.backend.setSystem("rumble", v) }
 
     readonly property var system: backend.system
     readonly property var types: backend.options.controllerTypes
@@ -44,6 +46,17 @@ Column {
             currentIndex: custom ? section.orientations.length
                                  : section.orientations.findIndex(o => o.id === section.system.gyroOrientation)
             onActivated: i => { if (i < section.orientations.length) section.backend.setSystem("gyroOrientation", section.orientations[i].id) }
+        }
+        SliderRow {
+            objectName: "slider-rumble"
+            visible: section.system.rumbleSupported === true
+            label: "Vibration"
+            from: 0
+            to: 100
+            stepSize: 5
+            value: typeof section.system.rumble === "number" ? section.system.rumble : 100
+            format: v => Math.round(v) === 0 ? "Off" : Math.round(v) + "%"
+            onMoved: v => rumbleWrites.push(Math.round(v))
         }
         SettingRow {
             label: "Stick calibration"

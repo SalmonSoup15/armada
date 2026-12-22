@@ -253,6 +253,7 @@ export interface ExperimentalConfig {
 
 export interface ControllerConfig {
   gyro: { supported: boolean; enabled: boolean; orientation: GyroOrientation };
+  rumble: { supported: boolean; strength: number };
   controllerType: string;
   controllerTypes: DropdownChoice[];
   calibratedAt: string | null;

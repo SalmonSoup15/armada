@@ -1,7 +1,8 @@
 polkit.addRule(function(action, subject) {
     if ((action.id == "org.shadowblip.Input.CompositeDevice.SetTargetDevices" ||
          action.id == "org.shadowblip.Input.CompositeDevice.LoadProfileFromYaml" ||
-         action.id == "org.shadowblip.Input.CompositeDevice.LoadProfilePath") &&
+         action.id == "org.shadowblip.Input.CompositeDevice.LoadProfilePath" ||
+         action.id == "org.shadowblip.InputPlumber.SetForceFeedbackIntensity") &&
         subject.user == "root") {
         return polkit.Result.YES;
     }

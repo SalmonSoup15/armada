@@ -115,6 +115,9 @@ def start_session_daemon():
     control.CPUFREQ_ROOT = ROOT / "sys/devices/system/cpu/cpufreq"
     control.DEVFREQ_ROOT = ROOT / "sys/class/devfreq"
     control.GYRO_CONFIG = etc / "gyro.conf"
+    control.RUMBLE_CONFIG = etc / "rumble.conf"
+    control.rumble_supported = lambda: True
+    control.unit_active = lambda unit: False
     control.SSC_DATA = ROOT / "usr/share/armada/ssc"
     control.armada_perf.online_cpus = lambda: list(range(8))
     control.armada_perf.device_env = lambda: {"ARMADA_BIG_CORES": "3-6", "ARMADA_PRIME_CORES": "7"}
@@ -438,6 +441,15 @@ def main():
           wait_file(gyro_file, "ARMADA_GYRO=0") and wait_var("system", lambda s: s["gyro"] is False))
     put("/etc/armada/gyro.conf", "ARMADA_GYRO=1\n")
     check("follows the gyro switched in Armada Control", wait_var("system", lambda s: s["gyro"] is True))
+
+    check("reads vibration strength through the daemon",
+          wait_var("system", lambda s: s.get("rumbleSupported") is True and s.get("rumble") == 100))
+    backend.setSystem("rumble", 40)
+    rumble_file = ROOT / "etc/armada/rumble.conf"
+    check("dashboard vibration slider writes rumble.conf",
+          wait_file(rumble_file, "INPUTPLUMBER_FF_INTENSITY=0.4") and wait_var("system", lambda s: s["rumble"] == 40))
+    put("/etc/armada/rumble.conf", "INPUTPLUMBER_FF_INTENSITY=0.75\n")
+    check("follows vibration strength changed in Armada Control", wait_var("system", lambda s: s["rumble"] == 75))
 
     win.setProperty("currentIndex", 4)
     QTest.qWait(700)

@@ -37,6 +37,10 @@ CONTROLLER_TYPES = {"deck-uhid", "xbox-series", "xb360", "ds5"}
 INTERCEPT_MODES = {"overlay", "reset"}
 SWIPE_GESTURES_CONFIG = Path("/etc/armada/swipe-gestures.conf")
 GYRO_CONFIG = Path("/etc/armada/gyro.conf")
+# inputplumber.service reads this as its EnvironmentFile.
+RUMBLE_CONFIG = Path("/etc/armada/rumble.conf")
+RUMBLE_KEY = "INPUTPLUMBER_FF_INTENSITY"
+INPUT_CLASS = Path("/sys/class/input")
 SSC_DATA = Path("/usr/share/armada/ssc")
 SLEEP_CONFIG = Path("/etc/armada/sleep.conf")
 SUSPEND_MODE_KEY = "suspend_mode"
@@ -59,6 +63,8 @@ BOTTOM_SHELLS = ("dashboard", "plasma")
 STEAM_REQUESTS_PATH = Path("/run/armada/steam-requests.json")
 INPUTPLUMBER = "org.shadowblip.InputPlumber"
 COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
+INPUTPLUMBER_MANAGER = "/org/shadowblip/InputPlumber/Manager"
+INPUT_MANAGER = "org.shadowblip.InputManager"
 BUTTONS_CHECK_INTERVAL = 10
 POWER_PROFILES = ("eco", "balanced", "performance")
 OVERCLOCK_UNIT = "armada-overclock-tune.service"
@@ -616,6 +622,66 @@ def action_set_gyro_orientation(request):
     if orientation not in GYRO_ORIENTATIONS:
         raise ValueError("invalid gyro orientation")
     return write_gyro_conf(ARMADA_GYRO_CORRECTION=GYRO_ORIENTATIONS[orientation])
+
+
+def rumble_supported():
+    # InputPlumber's own virtual controllers advertise force feedback too.
+    for device in INPUT_CLASS.glob("input*"):
+        try:
+            if "/virtual/" in str(device.resolve()):
+                continue
+            if any(c not in "0 \n" for c in (device / "capabilities/ff").read_text()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def rumble_strength():
+    # Must agree with systemd and InputPlumber: the last assignment wins, and an unreadable value means full strength.
+    try:
+        lines = RUMBLE_CONFIG.read_bytes().decode("utf-8", "replace").splitlines()
+    except OSError:
+        lines = []
+    raw = None
+    for line in lines:
+        key, sep, value = line.strip().partition("=")
+        if sep and key.strip() == RUMBLE_KEY:
+            raw = value.strip().strip("\"'").strip()
+    if raw is None or not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", raw):
+        return 100
+    return round(min(max(float(raw), 0.0), 1.0) * 100)
+
+
+def action_get_rumble(request):
+    supported = rumble_supported()
+    return {"supported": supported, "strength": rumble_strength() if supported else 100}
+
+
+def action_set_rumble_strength(request):
+    strength = request.get("strength")
+    if isinstance(strength, bool) or not isinstance(strength, int) or not 0 <= strength <= 100:
+        raise ValueError("strength must be a whole number from 0 to 100")
+    if not rumble_supported():
+        raise RuntimeError("this device has no rumble motor")
+    try:
+        previous = RUMBLE_CONFIG.read_bytes().decode("utf-8", "replace")
+    except FileNotFoundError:
+        previous = None
+    value = f"{strength / 100:g}"
+    atomic_write(RUMBLE_CONFIG, f"{RUMBLE_KEY}={value}\n")
+    # InputPlumber reads the file only at start, and a restart would reconnect the controller.
+    try:
+        if unit_active("inputplumber.service"):
+            busctl("set-property", INPUTPLUMBER, INPUTPLUMBER_MANAGER, INPUT_MANAGER,
+                   "ForceFeedbackIntensity", "d", value)
+    except Exception:
+        if previous is None:
+            RUMBLE_CONFIG.unlink(missing_ok=True)
+        else:
+            atomic_write(RUMBLE_CONFIG, previous)
+        raise
+    return action_get_rumble({})
 
 
 def action_get_bottom_screen_enabled(request):
@@ -1517,6 +1583,8 @@ ACTIONS = {
     "get_gyro": action_get_gyro,
     "set_gyro_enabled": action_set_gyro_enabled,
     "set_gyro_orientation": action_set_gyro_orientation,
+    "get_rumble": action_get_rumble,
+    "set_rumble_strength": action_set_rumble_strength,
     "set_controller_type": action_set_controller_type,
     "get_controller_type": action_get_controller_type,
     "get_device_env": action_get_device_env,
@@ -1570,6 +1638,8 @@ SESSION_SETTINGS = {
     "get_gyro": action_get_gyro,
     "set_gyro_enabled": _strict_bool(action_set_gyro_enabled),
     "set_gyro_orientation": action_set_gyro_orientation,
+    "get_rumble": action_get_rumble,
+    "set_rumble_strength": action_set_rumble_strength,
     "get_controller_type": action_get_controller_type,
     "set_controller_type": action_set_controller_type,
     "get_desktop_mode": action_get_desktop_mode,

@@ -334,7 +334,8 @@ QtObject {
     readonly property bool settingsWritable: sessionAvailable
     readonly property string tweaksFile: "/etc/armada/game-tweaks.json"
     readonly property var systemFiles: ["/etc/armada/gyro.conf", "/etc/armada/swipe-gestures.conf",
-                                        "/etc/armada/controller.conf", "/etc/armada/sleep.conf"]
+                                        "/etc/armada/controller.conf", "/etc/armada/sleep.conf",
+                                        "/etc/armada/rumble.conf"]
 
     function loadTweaks() { tweaks = bridge.gameTweaks() }
 
@@ -359,7 +360,7 @@ QtObject {
 
     function loadSystem() {
         for (const action of ["get_ssh_enabled", "get_mtp_enabled", "get_swipe_gestures_enabled", "get_gyro",
-                              "get_controller_type", "get_desktop_mode", "get_abl_version", "get_bottom_screen_enabled"])
+                              "get_rumble", "get_controller_type", "get_desktop_mode", "get_abl_version", "get_bottom_screen_enabled"])
             session(action, {}, "sys:" + action);
         const conf = bridge.readText("/etc/armada/sleep.conf").match(/^suspend_mode=(\S+)/m);
         updateSystem({ sleepMode: conf ? conf[1] : (env.ARMADA_SUSPEND_MODE || "s2idle") });
@@ -373,6 +374,7 @@ QtObject {
     readonly property var systemSetters: ({
         mtp: ["set_mtp_enabled", "enabled"], swipe: ["set_swipe_gestures_enabled", "enabled"],
         gyro: ["set_gyro_enabled", "enabled"], gyroOrientation: ["set_gyro_orientation", "orientation"],
+        rumble: ["set_rumble_strength", "strength"],
         controllerType: ["set_controller_type", "value"], desktopMode: ["set_desktop_mode", "value"],
         sleepMode: ["set_sleep_mode", "value"], bottomScreen: ["set_bottom_screen_enabled", "enabled"]
     })
@@ -626,6 +628,9 @@ QtObject {
                     values.gyroSupported = r.supported === true;
                     values.gyro = r.enabled === true;
                     values.gyroOrientation = r.orientation || "default";
+                } else if (tag === "sys:get_rumble") {
+                    values.rumbleSupported = r.supported === true;
+                    values.rumble = typeof r.strength === "number" ? r.strength : 100;
                 } else if (tag === "sys:get_controller_type") values.controllerType = r.value || "";
                 else if (tag === "sys:get_desktop_mode") values.desktopMode = r.value || "";
                 else if (tag === "sys:get_abl_version") values.ablVersion = r.version || "";

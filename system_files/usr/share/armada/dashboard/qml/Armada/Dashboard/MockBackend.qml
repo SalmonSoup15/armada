@@ -180,7 +180,8 @@ QtObject {
     })
     property var system: ({ ssh: false, mtp: false, swipe: true, gyroSupported: true, gyro: true,
                             gyroOrientation: "default", controllerType: "deck-uhid", desktopMode: "desktop",
-                            sleepMode: "s2idle", ablVersion: "mock", bottomScreen: true })
+                            sleepMode: "s2idle", ablVersion: "mock", bottomScreen: true,
+                            rumbleSupported: true, rumble: 100 })
     property var powerLimits: ({
         eco: { governor: "powersave", underclock: "large", cpuMaxKhz: { "0": 1555200, "3": 1209600, "7": 1497600 }, gpuMaxMhz: 401, gpuMinMhz: 220 },
         balanced: { governor: "schedutil", underclock: "medium", cpuMaxKhz: { "0": 2016000, "3": 2054400, "7": 2496000 }, gpuMaxMhz: 599, gpuMinMhz: 220 },

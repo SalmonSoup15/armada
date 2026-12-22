@@ -298,6 +298,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for action in ("set_mtp_enabled", "set_swipe_gestures_enabled", "set_gyro_enabled", "set_bottom_screen_enabled"):
         assert "true or false" in refused({"action": action, "enabled": "yes"}), action
     assert "unknown" not in refused({"action": "set_gyro_orientation", "orientation": "sideways"})
+    assert "whole number" in refused({"action": "set_rumble_strength", "strength": "loud"})
     assert "unknown" not in refused({"action": "set_controller_type", "value": "n64"})
     assert "unknown" not in refused({"action": "set_desktop_mode", "value": "kde"})
 
