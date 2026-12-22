@@ -85,7 +85,6 @@ export const zhCN = {
   "epic.versions": "Steam 工具中的 FEX：{tool}。Armada 的 EAC 版本：{patched}。",
   "epic.installRuntime": "安装 Steam 的 EAC 运行库",
   "epic.runtimeMissing": "使用 Easy Anti-Cheat 的 Epic 游戏还需要 Steam 的 Proton EasyAntiCheat Runtime。",
-  "epic.closeGames": "请先退出正在运行的游戏",
   "errors.shortcutApiUnavailable": "Steam 快捷方式 API 不可用",
   "errors.noLaunchCommand": "应用没有启动命令",
   "errors.shortcutNotCreated": "Steam 未能创建快捷方式",

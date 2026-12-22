@@ -83,7 +83,6 @@ export const en = {
   "epic.versions": "FEX in Steam's tool: {tool}. Armada's EAC build: {patched}.",
   "epic.installRuntime": "Install Steam's EAC runtime",
   "epic.runtimeMissing": "Epic games with Easy Anti-Cheat also need Steam's Proton EasyAntiCheat Runtime.",
-  "epic.closeGames": "Quit any running game first",
   "errors.shortcutApiUnavailable": "Steam shortcut API unavailable",
   "errors.noLaunchCommand": "App has no launch command",
   "errors.shortcutNotCreated": "Steam did not create the shortcut",
