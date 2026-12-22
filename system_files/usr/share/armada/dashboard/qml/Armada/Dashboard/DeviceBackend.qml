@@ -32,6 +32,8 @@ QtObject {
     property bool micMuted: false
     property real brightness: 0
     property real bottomBrightness: 0
+    // Armada drives both panels from Steam's slider unless this is off.
+    property bool brightnessSync: true
     property real volume: 0
 
     property real batteryPercent: 0
@@ -97,6 +99,7 @@ QtObject {
     readonly property string powerLocal: "/etc/armada/power-profiles.conf"
     readonly property string rgbConfig: "/etc/armada/rgb.json"
     readonly property string bottomBrightnessFile: "/etc/armada/bottom-screen-brightness"
+    readonly property string brightnessSyncFile: "/etc/armada/bottom-screen-brightness-sync"
     readonly property string perfState: "/run/armada/perf-state.json"
     readonly property string steamState: "/run/armada/steam-state.json"
     readonly property string bottomShellFile: "/etc/armada/bottom-shell"
@@ -285,6 +288,7 @@ QtObject {
     }
 
     function loadBottomBrightness() {
+        brightnessSync = bridge.readText(brightnessSyncFile).trim() !== "0";
         const saved = parseInt(bridge.readText(bottomBrightnessFile));
         if (!isNaN(saved)) {
             bottomBrightness = saved;
@@ -302,6 +306,10 @@ QtObject {
         onFire: value => backend.session("set_bottom_screen_brightness", { brightness: value })
     }
     function setBottomBrightness(v) { bottomBrightnessWrites.push(Math.round(v)) }
+    function setBrightnessSync(on) {
+        brightnessSync = on;
+        session("set_bottom_screen_brightness_sync", { enabled: on }, "brightness-sync");
+    }
 
     function loadSteamState() {
         const state = bridge.readJson(steamState);
@@ -635,7 +643,7 @@ QtObject {
         function onFileChanged(path) {
             if (path === backend.powerLocal || path === backend.powerFactory) backend.loadPowerConfig();
             else if (path === backend.rgbConfig) backend.loadRgb();
-            else if (path === backend.bottomBrightnessFile) backend.loadBottomBrightness();
+            else if (path === backend.bottomBrightnessFile || path === backend.brightnessSyncFile) backend.loadBottomBrightness();
             else if (path === backend.perfState) backend.loadGame();
             else if (path === backend.steamState) backend.loadSteamState();
             else if (path === backend.bottomShellFile) backend.loadBottomShell();
@@ -652,6 +660,7 @@ QtObject {
                 else if (tag.startsWith("tweaks")) backend.loadTweaks();
                 else if (tag === "power-limits" || tag === "charging-fan") backend.loadPowerConfig();
                 else if (tag === "oc:act") backend.loadOverclock();
+                else if (tag === "brightness-sync") backend.loadBottomBrightness();
                 backend.settingFailed(tag, String(result));
                 return;
             }
@@ -735,7 +744,7 @@ QtObject {
         loadBluetooth();
         loadAudio();
 
-        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, perfState, steamState,
+        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, brightnessSyncFile, perfState, steamState,
                          bottomShellFile, buttonsFile, tweaksFile, overclockFile].concat(systemFiles))
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);

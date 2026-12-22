@@ -109,6 +109,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert queued["brightness"] == 64 and isinstance(queued["seq"], int)
     refused({"action": "request_steam_brightness", "brightness": True})
 
+    control.BOTTOM_SCREEN_BRIGHTNESS_SYNC_PATH = tmp / "etc/bottom-screen-brightness-sync"
+    control.secondary_backlight = lambda env=None: tmp
+    control.restore_bottom_screen_brightness = lambda path=None: None
+    assert control.handle_session({"action": "set_bottom_screen_brightness_sync", "enabled": False}, Conn(1000)) == {"enabled": False}
+    assert not control.bottom_screen_brightness_sync()
+    refused({"action": "set_bottom_screen_brightness_sync", "enabled": 1})
+
     # The dashboard's keyboard claim carries the caller's pid, not one it names.
     control.STEAM_KEYBOARD_PATH = tmp / "run/steam-keyboard.json"
     control.handle_session({"action": "steam_keyboard", "claimed": True, "pid": 1}, Conn(1000))

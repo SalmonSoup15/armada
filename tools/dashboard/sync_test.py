@@ -103,6 +103,10 @@ def start_session_daemon():
     control.CONFIG_PATHS["power"] = etc / "power-profiles.conf"
     control.POWER_FACTORY_PATH = ROOT / "usr/share/armada/power-profiles.conf"
     control.BOTTOM_SCREEN_BRIGHTNESS_PATH = etc / "bottom-screen-brightness"
+    control.BOTTOM_SCREEN_BRIGHTNESS_SYNC_PATH = etc / "bottom-screen-brightness-sync"
+    control.replay_steam_backlight_request = lambda: None
+    control.restore_bottom_screen_brightness = lambda path=None: None
+    control.secondary_backlight = lambda env=None: ROOT
     control.BOTTOM_SHELL_PATH = etc / "bottom-shell"
     control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
     control.STEAM_KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
@@ -498,6 +502,14 @@ def main():
     check("follows the tuner's results", wait_var("overclock", lambda o: o["status"] == "passed"
                                                   and o["result"]["gpuMaxMhz"] == 680), str(var("overclock")))
     control.run = lambda command, timeout=20: None
+
+    check("brightness sync is on by default, as in Armada Control", backend.property("brightnessSync"))
+    sync_file = ROOT / "etc/armada/bottom-screen-brightness-sync"
+    backend.setBrightnessSync(False)
+    check("dashboard turns brightness sync off through the daemon", wait_file(sync_file, "0")
+          and wait_for(backend, "brightnessSync", False))
+    put("/etc/armada/bottom-screen-brightness-sync", "1\n")
+    check("follows brightness sync switched in Armada Control", wait_for(backend, "brightnessSync", True))
 
     # Steam's keyboard, through Armada Control's bridge and the session daemon
     def steam_reply(keyboard, want, timeout=3000):

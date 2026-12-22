@@ -183,6 +183,16 @@ Page {
         }
 
         ToggleRow {
+            objectName: "toggle-brightness-sync"
+            enabled: page.backend.bottomBrightnessWritable
+            label: "Sync brightness"
+            description: "One slider for both screens"
+            icon: "sun"
+            checked: page.backend.brightnessSync
+            onToggled: on => page.backend.setBrightnessSync(on)
+        }
+
+        ToggleRow {
             objectName: "toggle-auto-keyboard"
             visible: page.backend.inputAvailable
             label: "Keyboard for text boxes"

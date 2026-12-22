@@ -271,6 +271,11 @@ def main():
     after = backend.property("brightness")
     check("slider drag lowers brightness", after < start - 10, f"{start:.0f} -> {after:.0f}")
 
+    check("synced screens share one slider", not item("slider-bottom-brightness").isVisible())
+    backend.setProperty("brightnessSync", False)
+    check("the bottom screen gets its own when sync is off", item("slider-bottom-brightness").isVisible())
+    backend.setProperty("brightnessSync", True)
+
     tap(center(item("tab-2")))
     wheel = item("hueWheel")
     color_before = backend.property("ledColor")

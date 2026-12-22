@@ -41,7 +41,8 @@ release, so a refused or clamped write snaps back.
 | Fan PWM, RPM, temperature | `org.armada.Power1` | `PropertiesChanged` | - |
 | Fan curve of the current profile | `power-profiles.conf` | file watch | session socket `set_profile_fan_curve` |
 | Lighting | `/etc/armada/rgb.json` | file watch | session socket `set_rgb` |
-| Bottom screen brightness | `/etc/armada/bottom-screen-brightness` | file watch | session socket `set_bottom_screen_brightness` |
+| Bottom screen brightness, with sync off | `/etc/armada/bottom-screen-brightness` | file watch | session socket `set_bottom_screen_brightness` |
+| Brightness sync | `/etc/armada/bottom-screen-brightness-sync` | file watch | session socket `set_bottom_screen_brightness_sync` |
 | Top screen brightness | Steam, mirrored to `/run/armada/steam-state.json` by Armada Control | file watch | session socket `request_steam_brightness`, applied by Armada Control through Steam |
 | Text field selected on the top screen | Steam's on-screen keyboard state, mirrored to `/run/armada/steam-state.json` by Armada Control | file watch | session socket `steam_keyboard`, applied by Armada Control through Steam |
 | Screen buttons | `/etc/armada/buttons.json` | file watch | session socket `set_buttons` |
@@ -75,6 +76,8 @@ dashboard never writes that backlight. Armada Control's frontend
 (`src/lib/steamBridge.ts`) listens to `SteamClient.System.Display` brightness
 changes, reports them, and applies the dashboard's requests with
 `SetBrightness`. If Steam lacks that API the top-screen slider stays hidden.
+Steam's brightness writes drive both panels unless Sync Brightness is off, so
+the dashboard shows a bottom-screen slider only then.
 
 Dashboard preferences (dim timeout, start tab, clock format, temperature unit,
 keyboard for text boxes) are the dashboard's own and live in `~/.config/armada/dashboard.json`.

@@ -165,7 +165,7 @@ Page {
 
         SliderRow {
             objectName: "slider-brightness"
-            label: "Top screen"
+            label: page.backend.brightnessSync ? "Brightness" : "Top screen"
             icon: "sun"
             compact: true
             visible: page.backend.brightnessAvailable
@@ -174,6 +174,8 @@ Page {
             onMoved: v => page.backend.setBrightness(v)
         }
         SliderRow {
+            objectName: "slider-bottom-brightness"
+            visible: !page.backend.brightnessSync
             label: "Bottom screen"
             icon: "display"
             compact: true
@@ -192,10 +194,11 @@ Page {
             onMoved: v => page.backend.setVolume(v)
         }
         Label {
-            visible: !page.backend.brightnessAvailable || !page.backend.bottomBrightnessWritable
+            visible: text !== ""
             width: parent.width
-            text: (page.backend.brightnessAvailable ? "" : "Top screen brightness is in Steam's Quick Access Menu. ")
-                  + (page.backend.bottomBrightnessWritable ? "" : "Bottom screen brightness is set in Armada Control.")
+            text: ((page.backend.brightnessAvailable ? "" : page.backend.brightnessSync ? "Brightness is in Steam's Quick Access Menu. "
+                                                              : "Top screen brightness is in Steam's Quick Access Menu. ")
+                  + (page.backend.brightnessSync || page.backend.bottomBrightnessWritable ? "" : "Bottom screen brightness is set in Armada Control.")).trim()
             size: 11
             color: Theme.text3
             wrapMode: Text.WordWrap

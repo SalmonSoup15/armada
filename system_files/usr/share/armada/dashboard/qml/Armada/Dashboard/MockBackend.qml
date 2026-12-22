@@ -68,6 +68,7 @@ QtObject {
     property bool micMuted: false
     property real brightness: 72
     property real bottomBrightness: 55
+    property bool brightnessSync: true
     property real volume: 60
 
     // Power and battery
@@ -148,6 +149,7 @@ QtObject {
     function setFanCurve(name) { if (fanCurves[name]) fanCurve = name }
     function setBrightness(v) { brightness = v }
     function setBottomBrightness(v) { bottomBrightness = v }
+    function setBrightnessSync(on) { brightnessSync = on }
     function setVolume(v) { volume = v }
     function setWifiEnabled(on) { wifiEnabled = on }
     function setBluetoothEnabled(on) { bluetoothEnabled = on }

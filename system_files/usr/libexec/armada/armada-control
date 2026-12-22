@@ -1725,6 +1725,7 @@ SESSION_SETTINGS = {
     "get_rgb": action_get_rgb,
     "set_rgb": action_set_rgb,
     "set_bottom_screen_brightness": action_set_bottom_screen_brightness,
+    "set_bottom_screen_brightness_sync": action_set_bottom_screen_brightness_sync,
     "set_profile_fan_curve": action_set_profile_fan_curve,
     "get_bottom_shell": action_get_bottom_shell,
     "set_bottom_shell": action_set_bottom_shell,
