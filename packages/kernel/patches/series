@@ -26,6 +26,7 @@
 0052-gpu-panel-add-Pocket-DMG-panel-driver.patch
 0055_Synaptics-TD4328-LCD-panel.patch
 0057_DDIC-CH13726A-panel.patch
+0057a-drm-panel-ch13726a-report-8-bits-per-color.patch
 0059-drm-panel-add-brightness-levels-helper.patch
 0060-drm-panel-icna35xx-luminance-linear-backlight-scale.patch
 0060a-drm-panel-icna35xx-add-mangmi-pocket-max.patch

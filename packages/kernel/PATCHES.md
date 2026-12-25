@@ -90,6 +90,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/ROCKNIX/distribution/blob/bcf3b5bc574990b96543484575b06f912153a715/projects/ROCKNIX/devices/SM8550/patches/linux/0057_DDIC-CH13726A-panel.patch
   upstream: unknown
   notes: Retains additional compatibles and the 120 ms sleep-out delay; ported to the managed DRM panel allocator and drm_of_get_panel_orientation().
+- `patches/0057a-drm-panel-ch13726a-report-8-bits-per-color.patch`
+  source: armada
+  upstream: not submitted
+  notes: Lets boards with this panel opt in to DPU output dithering (0049).
 - `patches/0059-drm-panel-add-brightness-levels-helper.patch`
   source: armada
   upstream: not submitted
@@ -931,7 +935,7 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   notes: Armada disables the inherited Pocket 6 PWM backlight and removes its panel reference so Nova uses its panel driver’s DSI backlight. Matches Retroid’s Nova panel wiring: L11B/L12B/L13B for vdd/vddio/vci, GPIO 70/143 fixed regulators for vdd18/vdd28, and rotation 0. Removes the inherited avdd supply and retains Armada DPU dithering and Nova's own ADSP firmware. The ROCKNIX Nova → RP6 → AYN common inheritance remains unchanged for other systems.
 - `dts/qcs8550-ayn-thor.dts.patch`
   source: armada
-  notes: Armada fixes the hall-sensor pinctrl, makes only the lid-open edge wake, corrects touch orientation, and enables DPU dithering on the top panel after copying `dts/qcs8550-ayn-thor.dts`. It also sets `lid-switch` on the power key so it can't wake the device with the lid closed (patches 1306 and 1307). It marks `usb_1` as a Type-C mode switch, so patch 0631 can run USB 2.0 from the UTMI clock while DisplayPort has all four lanes (#959). It includes `dts/sm8550-gpu-hhg-opps.dtsi` for the Overclocked profile.
+  notes: Armada fixes the hall-sensor pinctrl, makes only the lid-open edge wake, corrects touch orientation, and enables DPU dithering on both panels after copying `dts/qcs8550-ayn-thor.dts`. It also sets `lid-switch` on the power key so it can't wake the device with the lid closed (patches 1306 and 1307). It marks `usb_1` as a Type-C mode switch, so patch 0631 can run USB 2.0 from the UTMI clock while DisplayPort has all four lanes (#959). It includes `dts/sm8550-gpu-hhg-opps.dtsi` for the Overclocked profile.
 - `dts/qcs8550-ayn-thor-haptics.patch`
   source: armada
   upstream: local

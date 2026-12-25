@@ -130,3 +130,22 @@ Overclocked profile uses these, up to the step this chip passed in tuning.
  };
 +
 +#include "sm8550-gpu-hhg-opps.dtsi"
+
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: qcom: ayn-thor: dither the bottom panel
+
+The bottom panel is on an 8bpc link like the top one, so let the DPU
+dither its 10-bit output there too.
+
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-thor.dts
+@@ -418,6 +418,9 @@
+ 		reg = <0>;
+ 		compatible = "ch13726a,thor";
+ 
++		/* 8bpc DSI link; dither the DPU 10-bit downconvert to hide banding */
++		armada,dpu-8bpc-dither;
++
+ 		pinctrl-0 = <&dsi_p_rst_active>, <&dsi_p_te_active>;
+ 		pinctrl-1 = <&dsi_p_rst_suspend>, <&dsi_p_te_suspend>;
+ 		pinctrl-names = "default", "sleep";
