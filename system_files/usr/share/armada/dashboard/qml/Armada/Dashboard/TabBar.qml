@@ -25,15 +25,13 @@ Rectangle {
         color: Theme.divider
     }
 
-    Rectangle {
+    SoftGradient {
         id: highlight
         height: bar.height
         width: bar.cellWidth(bar.currentIndex)
         x: bar.cellX(bar.currentIndex)
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#001a9fff" }
-            GradientStop { position: 1; color: "#381a9fff" }
-        }
+        from: "#001a9fff"
+        to: "#381a9fff"
         Behavior on width { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
         Behavior on x { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
 

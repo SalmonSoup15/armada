@@ -59,15 +59,13 @@ Page {
                             blurMax: 48
                         }
                     }
-                    Rectangle {
+                    SoftGradient {
                         anchors.centerIn: parent
                         width: parent.width - Theme.u(34)
                         height: width
                         radius: width / 2
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: "#3a414c" }
-                            GradientStop { position: 1; color: "#171b21" }
-                        }
+                        from: "#3a414c"
+                        to: "#171b21"
                         Rectangle {
                             anchors.centerIn: parent
                             width: parent.width * 0.62

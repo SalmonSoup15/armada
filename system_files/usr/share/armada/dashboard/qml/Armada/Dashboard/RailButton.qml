@@ -12,14 +12,12 @@ Rectangle {
     radius: Theme.radius
     color: tap.pressed && !selected ? "#0dffffff" : "transparent"
 
-    Rectangle {
+    SoftGradient {
         anchors.fill: parent
         opacity: button.selected ? 1 : 0
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: tap.pressed ? "#661a9fff" : "#381a9fff" }
-            GradientStop { position: 1; color: "#001a9fff" }
-        }
+        horizontal: true
+        from: tap.pressed ? "#661a9fff" : "#381a9fff"
+        to: "#001a9fff"
         Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
         Rectangle { width: Theme.u(2); height: parent.height; color: Theme.accent }
     }

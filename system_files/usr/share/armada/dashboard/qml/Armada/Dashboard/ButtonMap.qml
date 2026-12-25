@@ -12,14 +12,17 @@ Item {
 
     implicitHeight: Theme.u(210)
 
+    SoftGradient {
+        anchors.fill: body
+        radius: body.radius
+        from: "#2a303a"
+        to: "#1a1e25"
+    }
     Rectangle {
         id: body
         anchors.fill: parent
         radius: Theme.u(22)
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#2a303a" }
-            GradientStop { position: 1; color: "#1a1e25" }
-        }
+        color: "transparent"
         border.color: "#3a414c"
         border.width: Theme.u(1)
     }

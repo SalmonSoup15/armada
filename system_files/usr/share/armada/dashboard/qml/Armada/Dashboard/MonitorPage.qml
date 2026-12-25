@@ -108,14 +108,14 @@ Page {
 
         Card {
             width: graphs.cellW
-            title: "Power draw"
+            title: page.backend.charging ? "Charging power" : "Power draw"
             trailing: page.backend.powerDraw.toFixed(1) + " W"
             Item {
                 width: parent.width
                 height: graphs.graphH
                 Sparkline { id: powerLine; anchors.fill: parent; maxValue: 18; color: Theme.warn }
             }
-            Legend { items: [{ c: Theme.warn, t: "System (battery)" }] }
+            Legend { items: [{ c: Theme.warn, t: "Battery" }] }
         }
 
         Card {

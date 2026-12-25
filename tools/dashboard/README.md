@@ -168,8 +168,7 @@ Tests that need PySide6 live here rather than in `tests/`:
 ## Layout and motion
 
 The AYN Thor bottom panel is 1080x1240 native and its profile rotates it like
-the top panel, so it should present as 1240x1080 landscape (not yet checked on
-a device). Sizes are Steam Deck UI sizes scaled by 1.9, then scaled again to
+the top panel, so it presents as 1240x1080 landscape. Sizes are Steam Deck UI sizes scaled by 1.9, then scaled again to
 whatever size the panel reports. Input is touch only, with no hover states.
 
 Motion follows the Steam client: transforms over 300 ms and opacity over
@@ -180,12 +179,20 @@ stylesheets. Its font, Motiva Sans, is not installed as a file, so text falls
 back to Noto Sans. Tabs sit along the bottom; pages slide sideways in the
 direction of travel.
 
+Large dark fills use `SoftGradient`, whose shader dithers them: on an 8-bit
+surface a slow gradient shows bands on an OLED panel. After changing
+`SoftGradient.frag`, rebuild its `.qsb` from the QML folder:
+
+```bash
+pyside6-qsb --glsl '100 es,300 es,120,150' --hlsl 50 --msl 12 -o SoftGradient.frag.qsb SoftGradient.frag
+```
+
 ## Not done yet
 
 - Frame rate: gamescope sends frame times only to mangoapp, through a message
   queue that is consumed on read. A gamescope patch must publish them somewhere
   a second reader can use.
-- Nothing here has run on a handheld yet; see the checklist below.
+- Only parts of this have been checked on a handheld; see the checklist below.
 
 ## First boot on a device
 

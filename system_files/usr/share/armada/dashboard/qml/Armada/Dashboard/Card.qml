@@ -16,15 +16,14 @@ Rectangle {
     implicitWidth: Theme.u(200)
     implicitHeight: body.implicitHeight + padding * 2
 
-    Rectangle {
+    SoftGradient {
         anchors.fill: parent
         radius: card.radius
         visible: card.tint.a > 0
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: card.tint }
-            GradientStop { position: 0.75; color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0) }
-        }
+        horizontal: true
+        stop: 0.75
+        from: card.tint
+        to: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0)
     }
 
     Column {

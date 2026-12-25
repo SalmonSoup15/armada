@@ -10,6 +10,7 @@ Label 1.0 Label.qml
 Icon 1.0 Icon.qml
 SectionHeader 1.0 SectionHeader.qml
 Card 1.0 Card.qml
+SoftGradient 1.0 SoftGradient.qml
 Page 1.0 Page.qml
 TabBar 1.0 TabBar.qml
 QuickTile 1.0 QuickTile.qml

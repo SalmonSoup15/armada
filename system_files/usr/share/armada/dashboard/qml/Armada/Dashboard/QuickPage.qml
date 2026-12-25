@@ -74,7 +74,7 @@ Page {
                 Repeater {
                     model: [
                         { k: page.generating ? "FROM " + page.velaGame.framegen.realFps + " FPS" : "FPS", v: page.backend.fps >= 0 ? Math.round(page.backend.fps).toString() : "--" },
-                        { k: "WATTS", v: page.backend.powerDraw.toFixed(1) },
+                        { k: page.backend.charging ? "CHARGING" : "WATTS", v: page.backend.powerDraw.toFixed(1) },
                         { k: "TEMP", v: Theme.temp(page.backend.temperature) }
                     ]
                     Rectangle {

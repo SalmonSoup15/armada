@@ -310,15 +310,14 @@ class Bridge(QObject):
                 out["batteryPercent"] = int(cap)
             out["charging"] = self._first_line(supply + "/status") in ("Charging", "Full")
             power = self._first_line(supply + "/power_now")
-            if power.lstrip("-").isdigit():
+            cur, volt = self._first_line(supply + "/current_now"), self._first_line(supply + "/voltage_now")
+            # Qualcomm firmware reports more than the battery delivers in power_now.
+            if cur.lstrip("-").isdigit() and volt.isdigit():
+                out["powerDraw"] = abs(int(cur)) * int(volt) / 1e12
+            elif power.lstrip("-").isdigit():
                 out["powerDraw"] = abs(int(power)) / 1e6
-            else:
-                cur, volt = self._first_line(supply + "/current_now"), self._first_line(supply + "/voltage_now")
-                if cur.lstrip("-").isdigit() and volt.isdigit():
-                    out["powerDraw"] = abs(int(cur)) * int(volt) / 1e12
             energy = self._first_line(supply + "/energy_now")
             charge = self._first_line(supply + "/charge_now")
-            cur = self._first_line(supply + "/current_now")
             minutes = -1
             if not out["charging"]:
                 if energy.isdigit() and power.lstrip("-").isdigit() and int(power):

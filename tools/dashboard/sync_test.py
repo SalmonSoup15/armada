@@ -677,6 +677,14 @@ def main():
     CONTROL["module"].queue_recording({"save": True})
     check("a screen button saves too", recording_asked()[0] == [{"save": True}])
 
+    battery = "/sys/class/power_supply/battery/"
+    for name, value in {"type": "Battery", "capacity": 80, "status": "Discharging", "power_now": 30000000,
+                        "current_now": -1100000, "voltage_now": 3900000, "charge_now": 4400000}.items():
+        put(battery + name, f"{value}\n")
+    check("power draw is what leaves the battery, not the firmware's figure",
+          wait_for(backend, "powerDraw", 4.29) and backend.property("batteryMinutesLeft") == 240,
+          f'{backend.property("powerDraw")} W, {backend.property("batteryMinutesLeft")} min')
+
     win.setProperty("blanked", True)
     QTest.qWait(300)
     before = backend.property("tick")
