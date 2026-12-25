@@ -115,3 +115,7 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
 - `patches/0048-backend-libinput-add-support-for-v1.33.patch`
   source: https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/34faf7a8f48513729856b505324b9dcefc5247c9.patch
   notes: Paths moved under subprojects/wlroots.
+
+- `patches/0049-wlserver-end-each-touch-event-with-a-frame.patch`
+  source: armada
+  notes: Qt Wayland clients, such as the bottom-screen dashboard, act on touches only once the frame arrives.

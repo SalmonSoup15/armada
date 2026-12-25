@@ -1,0 +1,44 @@
+From 3eed6a316d6207d74fd85c4155776f0688314021 Mon Sep 17 00:00:00 2001
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 15:03:24 -0800
+Subject: [PATCH] wlserver: end each touch event with a frame
+
+Touch events are grouped by wl_touch.frame, and a client may wait for it
+before acting on them. Qt does, and merges what it holds: motion after a
+down replaces the press, so taps in a Qt Wayland client were lost. Send
+the frame after each down, motion and up.
+---
+ src/wlserver.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/wlserver.cpp b/src/wlserver.cpp
+index 7aaad46..e5a625b 100644
+--- a/src/wlserver.cpp
++++ b/src/wlserver.cpp
+@@ -4155,6 +4155,7 @@ void wlserver_touchmotion( double x, double y, int touch_id, uint32_t time, bool
+ 			double sx = tx, sy = ty;
+ 			wlserver_drag_anchor_apply( sx, sy );
+ 			wlr_seat_touch_notify_motion( wlserver.wlr.seat, time, touch_id, sx, sy );
++			wlr_seat_touch_notify_frame( wlserver.wlr.seat );
+ 
+ 			if ( bAlwaysWarpCursor )
+ 				wlserver_mousewarp( tx, ty, time, false );
+@@ -4264,6 +4265,7 @@ void wlserver_touchdown( double x, double y, int touch_id, uint32_t time, gamesc
+ 			double sx = tx, sy = ty;
+ 			wlserver_drag_anchor_apply( sx, sy );
+ 			wlr_seat_touch_notify_down( wlserver.wlr.seat, wlserver.mouse_focus_surface, time, touch_id, sx, sy );
++			wlr_seat_touch_notify_frame( wlserver.wlr.seat );
+ 
+ 			wlserver.touch_down_ids.insert( touch_id );
+ 		}
+@@ -4325,6 +4327,7 @@ void wlserver_touchup( int touch_id, uint32_t time )
+ 	if ( wlserver.touch_down_ids.count( touch_id ) > 0 )
+ 	{
+ 		wlr_seat_touch_notify_up( wlserver.wlr.seat, time, touch_id );
++		wlr_seat_touch_notify_frame( wlserver.wlr.seat );
+ 		wlserver.touch_down_ids.erase( touch_id );
+ 	}
+ 
+-- 
+2.43.0
+
