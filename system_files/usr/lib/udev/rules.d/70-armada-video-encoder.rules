@@ -1,0 +1,3 @@
+# Steam records and streams on the CPU unless the encoder has this name. Never name
+# the decoder video-dec0: Steam's web views would then use it and stall.
+SUBSYSTEM=="video4linux", ATTR{name}=="qcom-iris-encoder", SYMLINK+="video-enc0"
