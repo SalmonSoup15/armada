@@ -663,6 +663,7 @@ def main():
     check("each request is handed over once", steam.exchange(80)["recording"] == [])
     steam_records(seq, flashback=True)
     check("Flashback offers the chosen length", wait_for(item("flashback-label"), "text", "Save last 30 s"))
+    QTest.qWait(200)
     QTest.touchEvent(win, touch).press(0, at(item("flashback-save"), 0.5)).commit()
     QTest.touchEvent(win, touch).release(0, at(item("flashback-save"), 0.5)).commit()
     asked, seq = recording_asked()
