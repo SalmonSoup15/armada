@@ -12,7 +12,9 @@ Column {
     readonly property var power: backend.options.power
     readonly property var governors: Theme.sortGovernors(power.governors)
     // Steps above stock are offered only in the Overclocked profile, as the daemon enforces.
-    readonly property var gpuSteps: profile === "overclock" || !power.gpuStockMhz ? power.gpuMhz
+    readonly property var clockLimit: backend.overclock.clockLimit || ({})
+    readonly property var gpuSteps: profile === "overclock" || !power.gpuStockMhz
+                                    ? power.gpuMhz.filter(mhz => clockLimit.result === "open" || !(clockLimit.mhz > 0) || mhz <= clockLimit.mhz)
                                     : power.gpuMhz.filter(mhz => mhz <= power.gpuStockMhz)
     readonly property var limits: backend.powerLimits[profile] || { governor: "", underclock: "none", cpuMaxKhz: {}, gpuMaxMhz: 0, gpuMinMhz: 0 }
     readonly property var levels: ["none"].concat(Object.keys(power.underclocks || {})).concat(Object.keys(power.underclocks || {}).length ? ["custom"] : [])

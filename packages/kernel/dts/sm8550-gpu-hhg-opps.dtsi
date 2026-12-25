@@ -3,11 +3,18 @@
  * GPU steps above the stock 680 MHz, with the RPMh levels and ACD values of
  * Qualcomm's Kalama HHG (handheld) Adreno 740 table. Armada uses them only in
  * the Overclocked profile, up to the step armada-overclock-tune found stable.
- * 930 MHz is Armada's, at the level of the step above it. The GMU's table has
- * 16 entries including "off", so no more steps fit.
+ * 692 MHz is Armada's, at the level of the step above it: the firmware of many
+ * SM8550 devices stops there. The GMU's table has 16 entries including "off",
+ * so no more steps fit.
  */
 
 &gpu_opp_table {
+	opp-692000000 {
+		opp-hz = /bits/ 64 <692000000>;
+		opp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
+		opp-peak-kBps = <16500000>;
+		qcom,opp-acd-level = <0x882e5ffd>;
+	};
 	opp-719000000 {
 		opp-hz = /bits/ 64 <719000000>;
 		opp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
@@ -35,12 +42,6 @@
 	opp-860000000 {
 		opp-hz = /bits/ 64 <860000000>;
 		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
-		opp-peak-kBps = <16500000>;
-		qcom,opp-acd-level = <0x882d5ffd>;
-	};
-	opp-930000000 {
-		opp-hz = /bits/ 64 <930000000>;
-		opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
 		opp-peak-kBps = <16500000>;
 		qcom,opp-acd-level = <0x882d5ffd>;
 	};

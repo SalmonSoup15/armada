@@ -21,9 +21,20 @@ Page {
         return best;
     }
 
+    // The gain tuning measured, while the profile still runs the clock it was measured at.
+    readonly property string gain: {
+        const oc = backend.overclock, gain = oc.gain, tuned = oc.result;
+        if (backend.profile !== "overclock" || oc.status !== "passed" || !gain || !tuned
+                || (backend.powerLimits.overclock || {}).gpuMaxMhz !== tuned.gpuMaxMhz)
+            return "";
+        return [["GPU", gain.gpu], ["CPU", gain.cpu]].filter(p => typeof p[1] === "number" && p[1] > 0)
+            .map(p => p[0] + " +" + p[1].toFixed(1) + "%").join("   ");
+    }
+
     Card {
         width: parent.width
         title: "Power profile"
+        trailing: page.gain
         spacing: Theme.u(12)
 
         SegmentedControl {

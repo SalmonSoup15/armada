@@ -18,7 +18,8 @@ and checks every result:
 armada-stress gpu|cpu|both --seconds N [--cpus LIST]
 ```
 
-It prints one JSON object with a result per part. Exit status: 0 passed,
+It prints one JSON object with a result per part, including `rate`, the passes
+per second, which tuning compares to measure the gain over stock. Exit status: 0 passed,
 1 wrong result, 2 could not run, 3 GPU hang or lost device.
 
 Software Vulkan drivers are skipped, since they would load the CPU instead;

@@ -76,6 +76,7 @@ struct result {
     int status;
     uint64_t rounds;
     uint64_t errors;
+    double rate;
     char reason[160];
 };
 
@@ -487,6 +488,8 @@ static void gpu_run(double seconds, struct result *res)
         return;
     }
     double end = now_seconds() + seconds;
+    double first = 0;
+    uint64_t timed = 0;
     bool queued[SLOTS] = { false };
     for (uint32_t slot = 0;; slot = (slot + 1) % SLOTS) {
         if (queued[slot]) {
@@ -497,6 +500,12 @@ static void gpu_run(double seconds, struct result *res)
             }
             queued[slot] = false;
             res->rounds++;
+            // Timed from one finished pass to the last, so starting up does not count.
+            double done = now_seconds();
+            if (!first)
+                first = done;
+            else
+                res->rate = (double)++timed / (done - first);
             uint32_t *out = g.output_map[slot];
 #ifdef ARMADA_STRESS_FAULT_LATER
             if (res->rounds == 3)
@@ -537,8 +546,9 @@ static void usage(void)
 static void print_result(const char *key, const struct result *r, bool comma)
 {
     const char *names[] = { "pass", "mismatch", "unavailable", "hung" };
-    printf("\"%s\":{\"status\":\"%s\",\"passes\":%" PRIu64 ",\"errors\":%" PRIu64 ",\"detail\":\"",
-           key, names[r->status], r->rounds, r->errors);
+    printf("\"%s\":{\"status\":\"%s\",\"passes\":%" PRIu64 ",\"errors\":%" PRIu64
+           ",\"rate\":%.4f,\"detail\":\"",
+           key, names[r->status], r->rounds, r->errors, r->rate);
     for (const char *c = r->reason; *c; c++)
         if (*c != '"' && *c != '\\' && (unsigned char)*c >= 0x20)
             putchar(*c);
@@ -592,6 +602,7 @@ int main(int argc, char **argv)
     struct cpu_worker workers[64];
     int cpus[64];
     int ncpu = 0;
+    double cpu_start = 0;
     if (want_cpu) {
         cpu_res.ran = true;
         if (cpu_list) {
@@ -608,6 +619,7 @@ int main(int argc, char **argv)
             return UNAVAILABLE;
         }
         uint64_t gold = cpu_chain(0x1234567u);
+        cpu_start = now_seconds();
         for (int i = 0; i < ncpu; i++) {
             workers[i] = (struct cpu_worker){ .cpu = cpus[i], .gold = gold };
             if (pthread_create(&workers[i].thread, NULL, cpu_run, &workers[i]) != 0) {
@@ -638,6 +650,7 @@ int main(int argc, char **argv)
         cpu_res.errors += workers[i].errors;
     }
     if (want_cpu) {
+        cpu_res.rate = (double)cpu_res.rounds / (now_seconds() - cpu_start);
         cpu_res.status = cpu_res.errors ? MISMATCH : PASS;
         if (cpu_res.errors)
             snprintf(cpu_res.reason, sizeof(cpu_res.reason), "%" PRIu64 " wrong results", cpu_res.errors);

@@ -164,6 +164,7 @@ vars=(
     ARMADA_IRQ_CORES
     ARMADA_GPU_STOCK_MAX_MHZ
     ARMADA_OVERCLOCK
+    ARMADA_GPU_CLOCK_LIMIT_MHZ
 )
 
 for var in "${vars[@]}"; do

@@ -935,7 +935,7 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   notes: Sets a distinct model string so OpenABL can select the display variant.
 - `dts/sm8550-gpu-hhg-opps.dtsi`
   source: armada
-  notes: GPU OPPs at 719, 746, 794, 827, 860 and 1000 MHz with the RPMh levels and ACD values of Qualcomm's Kalama HHG Adreno 740 table (https://github.com/MotorolaMobilityLLC/kernel-graphics-devicetree/blob/main/gpu/kalama-hhg-gpu-pwrlevels.dtsi), plus a 930 MHz step at the 1000 MHz level. Power profiles stay at the stock 680 MHz (`ARMADA_GPU_STOCK_MAX_MHZ`); patch 0633 disables any the firmware cannot power.
+  notes: GPU OPPs at 719, 746, 794, 827, 860 and 1000 MHz with the RPMh levels and ACD values of Qualcomm's Kalama HHG Adreno 740 table (https://github.com/MotorolaMobilityLLC/kernel-graphics-devicetree/blob/main/gpu/kalama-hhg-gpu-pwrlevels.dtsi), plus a 692 MHz step at the 719 MHz level, where the firmware of many SM8550 devices stops. Power profiles stay at the stock 680 MHz (`ARMADA_GPU_STOCK_MAX_MHZ`); patch 0633 disables any the firmware cannot power.
 - `dts/qcs8550-ayn-thor.dts`
   source: https://github.com/ROCKNIX/distribution/blob/bcf3b5bc574990b96543484575b06f912153a715/projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts
 - `dts/qcs8550-retroidpocket-rp6.dts`
@@ -1143,6 +1143,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0633-drm-msm-adreno-disable-GPU-OPPs-above-the-firmware-RPMh-levels.patch`
   source: armada
   upstream: local
+- `patches/0634-drm-msm-a6xx-let-userspace-cap-the-GPU-voltage-level.patch`
+  source: armada
+  upstream: local
+  notes: Adds `gpu_level_cap`, `gpu_levels` and `gpu_opp_levels` to the A7xx GPU device. `armada-overclock-tune` lowers the voltage with them, and `armada-powerd` applies the result in the Overclocked profile.
 - `patches/0627-phy-qcom-qmp-combo-leave-the-USB-PCS-alone-in-DP-only-mode.patch`
   source: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/
   upstream: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/

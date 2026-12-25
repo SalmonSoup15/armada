@@ -1,5 +1,6 @@
 import { showArmadaModal } from "../components/modalFocusView";
-import { Field, PanelSection } from "@decky/ui";
+import { Field } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { CreateCurveModal } from "../components/CreateCurveModal";
@@ -56,7 +57,7 @@ export function Profiles({ config, setConfig, state }: {
   return <div>
     <PanelSection title={t("profiles.performance")}>
       <SectionDescription>{t("profiles.performanceDescription")}</SectionDescription>
-      {profiles.map(([id, profile], index) => <ButtonRow key={id} bottomSeparator={index === profiles.length - 1 ? "none" : "standard"} layout="below" onClick={() => editPower(id)}>
+      {profiles.map(([id, profile], index) => <ButtonRow key={id} bottomSeparator={index === profiles.length - 1 ? "none" : "standard"} layout="below" edit onClick={() => editPower(id)}>
         {translateLabel(profile.label || titleCase(id))}
       </ButtonRow>)}
     </PanelSection>
@@ -68,7 +69,7 @@ export function Profiles({ config, setConfig, state }: {
         <ButtonRow layout="below" onClick={() => { void refresh(); }}>{t("common.retry")}</ButtonRow>
       </> : null}
       {curves ? <>
-        {Object.entries(curves.fanCurves).map(([id, curve]) => <ButtonRow key={id} layout="below" onClick={() => editFan(id)}>
+        {Object.entries(curves.fanCurves).map(([id, curve]) => <ButtonRow key={id} layout="below" edit onClick={() => editFan(id)}>
           {translateLabel(curve.label || titleCase(id))}
         </ButtonRow>)}
         <ButtonRow variant="primary" bottomSeparator="none" layout="below" disabled={!Object.keys(curves.fanCurves).length} onClick={createFan}>{t("fanCurve.add")}</ButtonRow>

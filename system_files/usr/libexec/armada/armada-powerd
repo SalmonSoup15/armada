@@ -484,6 +484,7 @@ class ArmadaPower:
                 "gpu_min": require_ratio(parser, section, "gpu_min"),
                 "gpu_min_mhz": optional_mhz(parser, section, "gpu_min_mhz"),
                 "gpu_overclock_steps": clamp(parser.getint(section, "gpu_overclock_steps", fallback=0), 0, 32),
+                "gpu_undervolt": parser.get(section, "gpu_undervolt", fallback="").strip(),
                 "cpu_boost": parser.getboolean(section, "cpu_boost", fallback=False),
                 "fan_curve": fan_curve,
                 "cpu_max_policy": {},
@@ -739,7 +740,9 @@ class ArmadaPower:
 
     def gpu_max_target(self, settings, freqs):
         if settings["gpu_max_mhz"]:
-            return self.mhz_ceiling(settings["gpu_max_mhz"], 1_000_000)
+            # A clock the firmware does not run would only cost voltage.
+            ceiling = armada_overclock.clock_ceiling(self.env)
+            return self.mhz_ceiling(min(settings["gpu_max_mhz"], ceiling or settings["gpu_max_mhz"]), 1_000_000)
         steps = settings.get("gpu_overclock_steps", 0)
         above = armada_overclock.gpu_steps_above(freqs, self.gpu_stock_max(freqs))
         if steps and above:
@@ -954,15 +957,31 @@ class ArmadaPower:
         self.apply_profile()
         self.fan_tick()
 
+    def write_gpu_limits(self, governor, low, min_freq, max_freq):
+        """Sets the clocks and the tuned voltage: a higher voltage goes in before them, a lower one after."""
+        want = 0
+        if self.profile == OVERCLOCK:
+            want = armada_overclock.undervolt_for(self.profile_settings().get("gpu_undervolt"), max_freq)
+        current = armada_overclock.level_cap(self.gpu) or 0
+        raises = current != 0 and (want == 0 or want > current)
+        self.gpu_level_retry = False
+        if raises and not armada_overclock.set_level_cap(self.gpu, want):
+            print("armada-powerd: could not raise the GPU voltage; keeping its clocks", file=sys.stderr)
+            self.gpu_level_retry = True
+            return
+        write_text(self.gpu / "min_freq", low)
+        write_text(self.gpu / "governor", governor)
+        write_text(self.gpu / "max_freq", max_freq)
+        write_text(self.gpu / "min_freq", min_freq)
+        if not raises and armada_overclock.level_cap(self.gpu) is not None:
+            self.gpu_level_retry = not armada_overclock.set_level_cap(self.gpu, want)
+
     def apply_gpu_auto(self):
         freqs = self.gpu_freqs()
         if not freqs or self.tuning():
             return
         min_freq, max_freq = self.resolved_gpu_auto_limits()
-        write_text(self.gpu / "governor", "simple_ondemand")
-        write_text(self.gpu / "min_freq", freqs[0])
-        write_text(self.gpu / "max_freq", max_freq)
-        write_text(self.gpu / "min_freq", min_freq)
+        self.write_gpu_limits("simple_ondemand", freqs[0], min_freq, max_freq)
 
     def gpu_manual_max(self):
         freqs = self.gpu_freqs()
@@ -984,10 +1003,7 @@ class ArmadaPower:
         if not freqs or self.tuning():
             return
         hz = self.gpu_manual_effective(freqs)
-        write_text(self.gpu / "min_freq", freqs[0])
-        write_text(self.gpu / "governor", "userspace")
-        write_text(self.gpu / "max_freq", hz)
-        write_text(self.gpu / "min_freq", hz)
+        self.write_gpu_limits("userspace", freqs[0], hz, hz)
 
     def read_temps(self):
         values = []
@@ -1053,6 +1069,8 @@ class ArmadaPower:
 
     def fan_tick(self):
         self.perf_tick()
+        if getattr(self, "gpu_level_retry", False) and not self.suspended:
+            self.apply_profile()
         try:
             if not self.fan_pwm:
                 sd_notify("WATCHDOG=1")
@@ -1576,6 +1594,8 @@ def main():
         armada_overclock.disarm()
         if power.overclock_available():
             armada_overclock.set_gpu_trips(False)
+        if power.gpu:
+            armada_overclock.set_level_cap(power.gpu, 0)
         power.fan_safe()
         power.stop_scx()
         loop.quit()
