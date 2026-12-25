@@ -1,5 +1,5 @@
 import { toaster } from "@decky/api";
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "./Section";
 import type { Dispatch, SetStateAction } from "react";
 import { setSleepLogsEnabled } from "../backend";
 import { LoadingState } from "./LoadingState";

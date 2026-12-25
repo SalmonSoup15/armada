@@ -1,4 +1,4 @@
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "./Section";
 import type { ReactNode } from "react";
 import type { ConfigSectionState } from "../hooks/useConfigSection";
 import { t } from "../i18n";

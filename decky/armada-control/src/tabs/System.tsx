@@ -1,5 +1,5 @@
 import { toaster } from "@decky/api";
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { getConfig, getDeviceConfig, setSleepMode as applySleepMode, setChargingFanPwm as applyChargingFanPwm } from "../backend";

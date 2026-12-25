@@ -114,6 +114,12 @@ export const styles = `
         flex-direction: column;
       }
       ${tabNavigationStyles}
+      .armada-control-tabs.armada-settings-page {
+        margin-block-start: 0;
+      }
+      .armada-settings-page .DialogControlsSection:not(:first-child) {
+        margin-block-start: 24px;
+      }
       .armada-tab-panels {
         min-width: 0;
         padding-block-start: ${theme.spaceLarge};

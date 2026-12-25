@@ -1,4 +1,4 @@
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { RgbLighting } from "../components/RgbLighting";
 import { LoadingState } from "../components/LoadingState";
 import { ButtonRow, SupportingText } from "../components/widgets";

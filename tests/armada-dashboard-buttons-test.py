@@ -44,6 +44,10 @@ assert "button: Guide" in remap and "button: RightBumper" in remap
 nothing = text.split("  - name: Armada Select\n")[1]
 assert "target_events: []" in nothing
 
+flashback = buttons.profile_yaml("ayn-thor", {"bottomRight": "Flashback"}, DEFAULT).split("  - name: Armada QuickAccess\n")[1]
+assert flashback.split("    target_events:\n")[1] == "      - dbus: armada_flashback\n"
+assert buttons.signals("ayn-thor", {"bottomRight": "Flashback"}) and not buttons.signals("ayn-thor", {"bottomRight": "Screenshot"})
+
 assert buttons.validate("ayn-thor", {"bottomLeft": "QuickAccess"})["bottomLeft"] == "QuickAccess"
 for bad in ({"bottomLeft": "Nope"}, {"elsewhere": "Guide"}, ["Guide"]):
     try:

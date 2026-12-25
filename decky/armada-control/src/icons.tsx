@@ -34,6 +34,16 @@ export const tabIcons = {
       <rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" />
     </>} />
   ),
+  Recording: (
+    <Icon size={TAB_ICON_SIZE} path={<>
+      <rect x="2.5" y="6" width="13" height="12" rx="2" /><path d="m15.5 11 6-3.5v9l-6-3.5z" />
+    </>} />
+  ),
+  BottomScreen: (
+    <Icon size={TAB_ICON_SIZE} path={<>
+      <rect x="4" y="2.5" width="16" height="9" rx="1.5" /><rect x="6" y="14.5" width="12" height="7" rx="1.5" /><path d="M9 11.5v3m6-3v3" />
+    </>} />
+  ),
   About: (
     <Icon size={TAB_ICON_SIZE} path={<>
       <circle cx="12" cy="12" r="9" />

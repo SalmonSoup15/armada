@@ -51,7 +51,7 @@ def main():
     app = QGuiApplication(sys.argv)
     engine = QQmlApplicationEngine()
     try:
-        root, backend = load(engine, mock=not args.device, page=4 if args.settings else args.page)
+        root, backend = load(engine, mock=not args.device, page=6 if args.settings else args.page)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         return 1

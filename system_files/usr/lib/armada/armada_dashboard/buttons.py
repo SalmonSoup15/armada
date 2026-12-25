@@ -26,13 +26,17 @@ LAYOUTS = {
     },
 }
 
-# What a button can do. Several buttons in one action are pressed together.
+FLASHBACK = "armada_flashback"
+
+# What a button can do. Several buttons in one action are pressed together. A signal
+# is announced on D-Bus by InputPlumber, for armada-control, and presses nothing.
 ACTIONS = {
     "Guide": {"label": "Steam", "buttons": ["Guide"]},
     "QuickAccess": {"label": "Quick Access", "buttons": ["QuickAccess"]},
     "Select": {"label": "View", "buttons": ["Select"]},
     "Start": {"label": "Menu", "buttons": ["Start"]},
     "Screenshot": {"label": "Screenshot", "buttons": ["Guide", "RightBumper"]},
+    "Flashback": {"label": "Save Flashback", "buttons": [], "signal": FLASHBACK},
     "LeftPaddle1": {"label": "L4", "buttons": ["LeftPaddle1"]},
     "RightPaddle1": {"label": "R4", "buttons": ["RightPaddle1"]},
     "LeftPaddle2": {"label": "L5", "buttons": ["LeftPaddle2"]},
@@ -71,6 +75,11 @@ def changes(device_id, mapping):
         if action in ACTIONS and action != info["source"]:
             out.append((info["source"], action))
     return out
+
+
+def signals(device_id, mapping):
+    """Whether any corner announces a signal."""
+    return any("signal" in ACTIONS[action] for _, action in changes(device_id, mapping))
 
 
 def profile_name(device_id, mapping):
@@ -112,6 +121,9 @@ def profile_yaml(device_id, mapping, default_text=None):
             f"        button: {source}",
         ]
         buttons = ACTIONS[action]["buttons"]
+        if "signal" in ACTIONS[action]:
+            lines += ["    target_events:", f"      - dbus: {ACTIONS[action]['signal']}"]
+            continue
         if not buttons:
             lines.append("    target_events: []")
             continue

@@ -140,6 +140,7 @@ QtObject {
     function steamKeyboardCommand(command) { session("steam_keyboard", { claimed: keyboardClaim, command: command }) }
 
     property QtObject vela: VelaLink { backend: backend }
+    property QtObject recorder: RecorderLink { backend: backend }
 
     function session(action, payload, tag) {
         bridge.sessionCall(action, payload || {}, tag || action);
@@ -650,8 +651,10 @@ QtObject {
             else if (path === backend.perfState) backend.loadGame();
             else if (path === backend.steamState) backend.loadSteamState();
             else if (path === backend.vela.stateFile) backend.vela.load();
+            else if (path === backend.recorder.stateFile) backend.recorder.load();
             else if (path === backend.bottomShellFile) backend.loadBottomShell();
             else if (path === backend.buttonsFile) backend.loadButtons();
+            else if (path === backend.prefsFile) backend.loadPrefs();
             else if (path === backend.tweaksFile) backend.loadTweaks();
             else if (path === backend.overclockFile) backend.loadOverclock();
             else if (backend.systemFiles.indexOf(path) >= 0) backend.loadSystem();
@@ -659,6 +662,10 @@ QtObject {
         function onSessionDone(tag, ok, result) {
             if (tag === "vela-change") {
                 backend.vela.sent(ok, result);
+                return;
+            }
+            if (tag === "recording") {
+                backend.recorder.sent(ok, result);
                 return;
             }
             if (!ok) {
@@ -737,7 +744,11 @@ QtObject {
         prefsFile = bridge.home() + "/.config/armada/dashboard.json";
         armadaVersion = bridge.readText("/usr/lib/armada/version").trim();
         loadPrefs();
+        // Its folder must exist to be watched for changes made in Steam.
+        if (bridge.readText(prefsFile) === "")
+            setPref("startPage", startPage);
         loadSteamState();
+        recorder.load();
         loadBottomShell();
 
         options = bridge.armadaOptions(parsed);
@@ -752,8 +763,8 @@ QtObject {
         loadBluetooth();
         loadAudio();
 
-        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, brightnessSyncFile, perfState, steamState, vela.stateFile,
-                         bottomShellFile, buttonsFile, tweaksFile, overclockFile].concat(systemFiles))
+        for (const f of [powerLocal, powerFactory, rgbConfig, bottomBrightnessFile, brightnessSyncFile, perfState, steamState, vela.stateFile, recorder.stateFile,
+                         bottomShellFile, buttonsFile, tweaksFile, overclockFile, prefsFile].concat(systemFiles))
             bridge.watch(f);
         bridge.dbusWatch("system", nm, nmPath, nm);
         bridge.dbusWatch("system", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1");

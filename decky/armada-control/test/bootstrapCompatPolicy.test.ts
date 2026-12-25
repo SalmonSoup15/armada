@@ -12,7 +12,9 @@ function bootstrap(t: TestContext, app: ReturnType<typeof setup>, config: any, p
   let start!: () => void;
   const plugin = loadModule("index.tsx", (id: string) => {
     if (id === "@decky/api") return { definePlugin: (create: () => any) => create() };
-    if (id === "./Content") return { Content: "Content" };
+    if (id === "./components/ContentRoot") return { ContentRoot: "ContentRoot" };
+    if (id === "./lib/recorder") return { recorder: { stop: () => {} } };
+    if (id === "./settings") return { registerArmadaSettings: () => () => {} };
     if (id === "./backend") return {
       getStartupConfig: async () => config,
       getInitialConfig: reread,

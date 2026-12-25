@@ -51,7 +51,7 @@ Page {
     SettingsSystem { visible: page.category === "system"; backend: page.backend }
 
     readonly property var dimChoices: [0, 30, 60, 300]
-    readonly property var actionOrder: ["Guide", "QuickAccess", "Select", "Start", "Screenshot",
+    readonly property var actionOrder: ["Guide", "QuickAccess", "Select", "Start", "Screenshot", "Flashback",
                                         "LeftPaddle1", "RightPaddle1", "LeftPaddle2", "RightPaddle2", "None"]
 
     onActiveChanged: {
@@ -178,8 +178,8 @@ Page {
 
         Label { text: "Open on"; size: 13; color: Theme.text3 }
         SegmentedControl {
-            model: ["Quick", "Power", "LEDs", "Monitor", "Settings", "Keys"]
-            currentIndex: Math.min(5, page.backend.startPage)
+            model: ["Quick", "Power", "LEDs", "Monitor", "Record", "Keys", "Settings"]
+            currentIndex: Math.min(6, page.backend.startPage)
             onActivated: i => page.backend.setPref("startPage", i)
         }
 

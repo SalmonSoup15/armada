@@ -111,6 +111,7 @@ def start_session_daemon():
     control.STEAM_REQUESTS_PATH = ROOT / "run/armada/steam-requests.json"
     control.STEAM_KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
     control.VELA_REQUESTS_PATH = ROOT / "run/armada/vela-requests.json"
+    control.RECORDING_REQUESTS_PATH = ROOT / "run/armada/recording-requests.json"
     control.armada_buttons.SETTINGS = etc / "buttons.json"
     control.armada_buttons.DEFAULT_PROFILE = ROOT / "default.yaml"
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor", "ARMADA_SOC_CLASS": "SM8550"}
@@ -188,6 +189,8 @@ def main():
     steam.KEYBOARD_PATH = ROOT / "run/armada/steam-keyboard.json"
     steam.VELA_REQUESTS_PATH = ROOT / "run/armada/vela-requests.json"
     steam.VELA_STATE_PATH = ROOT / "run/armada/vela-state.json"
+    steam.RECORDING_REQUESTS_PATH = ROOT / "run/armada/recording-requests.json"
+    steam.RECORDING_STATE_PATH = ROOT / "run/armada/recording-state.json"
     steam.exchange(70)
     inputplumber = start_session_daemon()
     steps = [220, 285, 350, 401, 492, 545, 599, 615, 680]
@@ -361,7 +364,7 @@ def main():
     check("follows a brightness change made in Steam", wait_for(backend, "brightness", 80))
 
     check("button remap is offered for the Thor", wait_for(backend, "buttonsAvailable", True))
-    win.setProperty("currentIndex", 4)
+    win.setProperty("currentIndex", 6)
     QTest.qWait(700)
 
     def tap(it):
@@ -475,7 +478,7 @@ def main():
     put("/etc/armada/rumble.conf", "INPUTPLUMBER_FF_INTENSITY=0.75\n")
     check("follows vibration strength changed in Armada Control", wait_var("system", lambda s: s["rumble"] == 75))
 
-    win.setProperty("currentIndex", 4)
+    win.setProperty("currentIndex", 6)
     QTest.qWait(700)
     tap(item("category-profiles"))
     check("settings categories switch by touch", item("settings-page").property("category") == "profiles")
@@ -484,7 +487,8 @@ def main():
     # and followed through the state file the tuner writes.
     control = CONTROL["module"]
     env = control.device_env()
-    control.device_env = lambda: dict(env, ARMADA_OVERCLOCK="1", ARMADA_GPU_STOCK_MAX_MHZ="615")
+    control.device_env = lambda: dict(env, ARMADA_OVERCLOCK="1", ARMADA_GPU_STOCK_MAX_MHZ="615",
+                                      ARMADA_GPU_CLOCK_LIMIT_MHZ="680")
     backend.loadOverclock()
     check("overclock tuning is offered, with the daemon's reason it cannot start",
           wait_var("overclock", lambda o: o["offered"] is True and "not installed" in o["blocked"]))
@@ -500,10 +504,23 @@ def main():
                                                                  "armada-overclock-tune.service"]], str(started))
     put("/var/lib/armada/overclock.json", json.dumps({"status": "passed", "stockGpuMhz": 615, "message": "GPU 680 MHz",
                                                       "gpu": [{"mhz": 680, "result": "pass", "detail": ""}],
-                                                      "result": {"gpuMaxMhz": 680, "cpuBoost": False}}))
+                                                      "clockLimit": {"mhz": 680, "result": "blocked"},
+                                                      "voltage": {"available": True, "mhz": 680, "stockLevel": 224,
+                                                                  "steps": [{"level": 192, "result": "pass", "detail": ""}]},
+                                                      "gain": {"gpu": 1.8, "cpu": None},
+                                                      "result": {"gpuMaxMhz": 680, "gpuLevel": 192, "voltageSteps": 1,
+                                                                 "cpuBoost": False}}))
     check("follows the tuner's results", wait_var("overclock", lambda o: o["status"] == "passed"
-                                                  and o["result"]["gpuMaxMhz"] == 680), str(var("overclock")))
+                                                  and o["result"]["gpuMaxMhz"] == 680 and o["gain"]["gpu"] == 1.8
+                                                  and o["voltage"]["steps"][0]["level"] == 192), str(var("overclock")))
     control.run = lambda command, timeout=20: None
+
+    prefs = ROOT / backend.property("prefsFile").lstrip("/")
+    prefs.parent.mkdir(parents=True, exist_ok=True)
+    prefs.write_text(json.dumps({"dimSeconds": 60, "clock24": True}))
+    check("dashboard follows its own settings when Steam changes them", wait_for(backend, "dimSeconds", 60)
+          and wait_for(backend, "clock24", True))
+    prefs.unlink()
 
     check("brightness sync is on by default, as in Armada Control", backend.property("brightnessSync"))
     sync_file = ROOT / "etc/armada/bottom-screen-brightness-sync"
@@ -614,6 +631,50 @@ def main():
     check("Vela is left alone when its controls are hidden", vela_asked(lambda v: v["watch"] is None))
     game.kill()
     game.wait()
+
+    # Flashback, through Steam's Game Recording
+    link = backend.property("recorder")
+    win.setProperty("currentIndex", 4)
+    thumb = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+    def steam_records(handled=0, error="", **values):
+        steam.recording_state({"available": True, "handled": handled, "error": error, "flashback": False, "seconds": 30, "fps": 30,
+                               "quality": "medium", "game": "Rocket League", "since": 0, "saving": False, "saved": 0, "loading": False,
+                               "clips": [{"id": "clip_1", "name": "Rocket League", "seconds": 30, "date": 1, "thumb": thumb}], **values})
+
+    def recording_asked():
+        for _ in range(60):
+            if asked := steam.exchange(80)["recording"]:
+                return [{k: v for k, v in c.items() if k != "seq"} for c in asked], asked[-1]["seq"]
+            QTest.qWait(50)
+        return None, 0
+
+    check("recording waits for Steam", item("flashback-label").property("text") == "Waiting for Steam")
+    steam_records()
+    check("the page follows Steam", wait_for(link, "available", True) and wait_for(item("flashback-label"), "text", "Flashback is off"))
+    check("a clip shows its thumbnail", wait_for(item("thumb-0"), "implicitWidth", 1))
+    link.set({"flashback": True})
+    QTest.qWait(100)
+    steam_records()
+    QTest.qWait(200)
+    check("an older report does not switch Flashback back off", item("flashback-toggle").property("checked") is True)
+    asked, seq = recording_asked()
+    check("switching Flashback on reaches Steam", asked == [{"set": {"flashback": True}}], str(asked))
+    check("each request is handed over once", steam.exchange(80)["recording"] == [])
+    steam_records(seq, flashback=True)
+    check("Flashback offers the chosen length", wait_for(item("flashback-label"), "text", "Save last 30 s"))
+    QTest.touchEvent(win, touch).press(0, at(item("flashback-save"), 0.5)).commit()
+    QTest.touchEvent(win, touch).release(0, at(item("flashback-save"), 0.5)).commit()
+    asked, seq = recording_asked()
+    check("the big button saves", asked == [{"save": True}], str(asked))
+    steam_records(seq, flashback=True, saving=True)
+    check("saving shows", wait_for(item("flashback-label"), "text", "Saving..."))
+    steam_records(seq, flashback=True, saved=5)
+    check("then saved", wait_for(item("flashback-label"), "text", "Saved"))
+    steam_records(seq, "Nothing has been recorded yet", flashback=True, saved=5)
+    check("a failure says why", wait_for(item("recording-error"), "text", "Nothing has been recorded yet"))
+    CONTROL["module"].queue_recording({"save": True})
+    check("a screen button saves too", recording_asked()[0] == [{"save": True}])
 
     win.setProperty("blanked", True)
     QTest.qWait(300)

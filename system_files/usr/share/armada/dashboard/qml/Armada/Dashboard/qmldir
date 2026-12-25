@@ -28,6 +28,8 @@ QuickPage 1.0 QuickPage.qml
 PerformancePage 1.0 PerformancePage.qml
 LightingPage 1.0 LightingPage.qml
 MonitorPage 1.0 MonitorPage.qml
+RecordingPage 1.0 RecordingPage.qml
+RecorderLink 1.0 RecorderLink.qml
 RailButton 1.0 RailButton.qml
 Choice 1.0 Choice.qml
 ToggleRow 1.0 ToggleRow.qml
@@ -37,6 +39,7 @@ SettingsProfiles 1.0 SettingsProfiles.qml
 SettingsController 1.0 SettingsController.qml
 SettingsSystem 1.0 SettingsSystem.qml
 OverclockTuning 1.0 OverclockTuning.qml
+TuneLadder 1.0 TuneLadder.qml
 KeyboardPage 1.0 KeyboardPage.qml
 TouchKeyboard 1.0 TouchKeyboard.qml
 Trackpad 1.0 Trackpad.qml

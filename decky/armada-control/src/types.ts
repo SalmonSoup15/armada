@@ -205,8 +205,13 @@ export interface ProfilesConfig {
 
 export interface OverclockStep {
   mhz: number;
-  result: "pass" | "fail" | "untested";
+  result: "pass" | "fail" | "untested" | "blocked";
   detail?: string;
+}
+
+export interface OverclockLevel {
+  level: number;
+  result: "pass" | "fail" | "untested";
 }
 
 export interface OverclockTune {
@@ -219,9 +224,28 @@ export interface OverclockTune {
   progress: number;
   stockGpuMhz: number;
   gpu: OverclockStep[];
+  clockLimit: { mhz: number; result: "blocked" | "open" | "untested" };
+  voltage: { available: boolean; mhz: number; stockLevel: number; steps: OverclockLevel[] };
   cpuBoost: { available: boolean; result: "pass" | "fail" | "untested" };
-  result: { gpuMaxMhz: number; cpuBoost: boolean } | null;
+  gain: { gpu: number | null; cpu: number | null } | null;
+  result: { gpuMaxMhz: number; gpuLevel: number; voltageSteps: number; cpuBoost: boolean } | null;
   fallbackAt: number;
+}
+
+export interface DashboardPreferences {
+  dimSeconds: number;
+  startPage: number;
+  clock24: boolean;
+  fahrenheit: boolean;
+  autoKeyboard: boolean;
+}
+
+export interface BottomScreenOptions {
+  supported: boolean;
+  preferences: DashboardPreferences;
+  corners: Record<string, { label: string; source: string }>;
+  actions: Record<string, string>;
+  mapping: Record<string, string>;
 }
 
 export interface AboutConfig {

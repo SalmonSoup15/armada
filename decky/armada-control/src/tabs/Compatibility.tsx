@@ -1,15 +1,7 @@
 import { showArmadaModal } from "../components/modalFocusView";
 import { toaster } from "@decky/api";
-import {
-  DialogButton,
-  DialogButtonPrimary,
-  DialogControlsSection,
-  DialogControlsSectionHeader,
-  Field,
-  Focusable,
-  Marquee,
-  PanelSection,
-} from "@decky/ui";
+import { DialogButton, DialogButtonPrimary, DialogControlsSection, DialogControlsSectionHeader, Field, Focusable, Marquee } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
 import { getCompatMappedAppids, reapplyPerf, restartGameMode, saveCompatApplied } from "../backend";

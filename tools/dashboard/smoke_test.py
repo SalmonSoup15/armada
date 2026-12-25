@@ -309,7 +309,27 @@ def main():
     check("hue wheel drag inside a scrolling page changes color",
           color_after != color_before and 0.15 < hue < 0.35, f"{color_before} -> {color_after}, hue {hue:.2f}")
 
+    # Recording
     tap(center(item("tab-4")))
+    link = backend.property("recorder")
+    tap(center(item("flashback-length"), fx=0.5))
+    check("a Flashback length is picked by touch", plain(link.property("state"))["seconds"] == 60)
+    tap(center(item("flashback-save")))
+    label = item("flashback-label")
+    saving = label.property("text")
+    QTest.qWait(1000)
+    check("the big button saves a clip", saving == "Saving..." and label.property("text") == "Saved"
+          and plain(link.property("clips"))[0]["seconds"] == 60, f"{saving} {label.property('text')}")
+    tap(center(item("recording-button")))
+    check("recording starts and shows its time", plain(link.property("state"))["since"] > 0 and item("recording-time").isVisible())
+    tap(center(item("recording-button")))
+    QTest.qWait(1000)
+    check("and stops", plain(link.property("state"))["since"] == 0)
+    tap(center(item("flashback-toggle"), fx=0.97))
+    check("Flashback switches off, and cannot be saved then", plain(link.property("state"))["flashback"] is False
+          and not item("flashback-save").isEnabled())
+
+    tap(center(item("tab-6")))
     tap(center(item("category-profiles")))
     check("settings: category rail switches by touch", item("settings-page").property("category") == "profiles")
 
@@ -336,8 +356,25 @@ def main():
     check("tapping outside a dialog closes only the dialog", not help_sheet.property("open"))
     tap(center(next(i for i in every("help") if i.isVisible())))
     tap(center(item("tab-0")))
-    check("the page behind a dialog takes no taps", root.property("currentIndex") == 4 and backend.property("profile") == profile)
+    check("the page behind a dialog takes no taps", root.property("currentIndex") == 6 and backend.property("profile") == profile)
     tap(center(item("cpu-help-close")))
+
+    section = next(i for i in every("overclock-gain"))
+    while section.property("profile") is None:
+        section = section.parentItem()
+    section.setProperty("profile", "overclock")
+    QTest.qWait(400)
+    check("a tuned chip shows its gain", item("overclock-gain").isVisible())
+    check("a capped chip shows voltage steps and no clock steps", item("voltage-ladder").isVisible()
+          and not item("clock-ladder").isVisible())
+    steps = plain(section.property("gpuSteps"))
+    check("clocks above the firmware's limit are not offered", steps[-1] == 692, str(steps))
+    oc = plain(backend.property("overclock"))
+    backend.setProperty("overclock", oc | {"clockLimit": {"mhz": 692, "result": "open"}})
+    QTest.qWait(200)
+    check("a chip past the limit shows its clock steps", item("clock-ladder").isVisible()
+          and plain(section.property("gpuSteps"))[-1] == 1000)
+    backend.setProperty("overclock", oc)
 
     tap(center(item("category-game")))
     page = item("env-add")

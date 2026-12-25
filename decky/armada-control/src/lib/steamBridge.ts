@@ -1,4 +1,6 @@
-import { reportVelaState, steamBridge } from "../backend";
+import { reportRecordingState, reportVelaState, steamBridge } from "../backend";
+import { recorder, reportRecordingError } from "./recorder";
+import { RecorderBridge } from "./recorderBridge";
 import { SteamKeyboard } from "./steamKeyboard";
 import { VelaBridge } from "./velaBridge";
 
@@ -50,6 +52,7 @@ export function registerSteamBridge(): () => void {
         keyboard.setClaimed(reply?.keyboard?.claimed === true);
         keyboard.run(reply?.keyboard?.command ?? null);
         vela.update(reply?.vela);
+        recording.update(reply?.recording);
       })
       .catch(() => {})
       .finally(() => {
@@ -62,6 +65,7 @@ export function registerSteamBridge(): () => void {
   };
   const keyboard = new SteamKeyboard(exchange);
   const vela = new VelaBridge(reportVelaState);
+  const recording = new RecorderBridge(recorder, reportRecordingState, reportRecordingError);
 
   let polls = 0;
   const timer = window.setInterval(() => {

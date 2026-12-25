@@ -7,7 +7,17 @@ Rectangle {
     signal selected(int index)
 
     color: Theme.bg
-    readonly property real cell: width / Math.max(1, tabs.length)
+    // Tabs without a title take only their icon's room.
+    readonly property real iconCell: Theme.u(64)
+    readonly property int titled: tabs.filter(tab => tab.short !== "").length
+    readonly property real cell: (width - iconCell * (tabs.length - titled)) / Math.max(1, titled)
+    function cellWidth(index) { return tabs[index] && tabs[index].short === "" ? iconCell : cell }
+    function cellX(index) {
+        let x = 0;
+        for (let i = 0; i < index; i++)
+            x += cellWidth(i);
+        return x;
+    }
 
     Rectangle {
         width: parent.width
@@ -18,12 +28,13 @@ Rectangle {
     Rectangle {
         id: highlight
         height: bar.height
-        width: bar.cell
-        x: bar.currentIndex * bar.cell
+        width: bar.cellWidth(bar.currentIndex)
+        x: bar.cellX(bar.currentIndex)
         gradient: Gradient {
             GradientStop { position: 0; color: "#001a9fff" }
             GradientStop { position: 1; color: "#381a9fff" }
         }
+        Behavior on width { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
         Behavior on x { NumberAnimation { duration: Theme.durRow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
 
         Rectangle {
@@ -46,7 +57,7 @@ Rectangle {
                 required property var modelData
                 readonly property bool current: index === bar.currentIndex
                 objectName: "tab-" + index
-                width: bar.cell
+                width: bar.cellWidth(index)
                 height: bar.height
 
                 Row {
@@ -66,6 +77,7 @@ Rectangle {
                         Behavior on color { ColorAnimation { duration: Theme.durBase; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.ease } }
                     }
                     Label {
+                        visible: text !== ""
                         anchors.verticalCenter: parent.verticalCenter
                         text: cellItem.modelData.short
                         size: 14

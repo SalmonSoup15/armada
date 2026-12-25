@@ -32,7 +32,7 @@ QtObject {
         bottomRight: { label: "Back", source: "QuickAccess" }
     })
     readonly property var buttonActions: ({
-        Guide: "Steam", QuickAccess: "Quick Access", Select: "View", Start: "Menu", Screenshot: "Screenshot",
+        Guide: "Steam", QuickAccess: "Quick Access", Select: "View", Start: "Menu", Screenshot: "Screenshot", Flashback: "Save Flashback",
         LeftPaddle1: "L4", RightPaddle1: "R4", LeftPaddle2: "L5", RightPaddle2: "R5", None: "Nothing"
     })
     property var buttonMapping: ({ topLeft: "Select", topRight: "Start", bottomLeft: "Guide", bottomRight: "QuickAccess" })
@@ -88,7 +88,7 @@ QtObject {
         performance: { label: "Performance", governor: "performance", cpuMax: 1.0, gpuMax: 1.0, fanCurve: "aggressive",
                        summary: "Holds clocks high and cools hard. Best for demanding games." },
         overclock: { label: "Overclocked", governor: "performance", cpuMax: 1.0, gpuMax: 1.0, fanCurve: "aggressive",
-                     summary: "Tuned for this chip: GPU up to 794 MHz, aggressive fan curve." }
+                     summary: "Tuned for this chip: GPU up to 692 MHz, aggressive fan curve." }
     })
     property string profile: "balanced"
     readonly property var availableGovernors: ["conservative", "ondemand", "schedutil", "performance"]
@@ -194,6 +194,28 @@ QtObject {
             game = next;
         }
     }
+    property QtObject recorder: QtObject {
+        id: mockRecorder
+        property bool ready: true
+        property var state: ({ flashback: true, seconds: 30, fps: 30, quality: "medium", game: "Hades II", since: 0, saving: false, loading: false })
+        property var clips: [30, 30, 94, 60].map((seconds, i) => ({ id: "clip_" + i, name: ["Hades II", "Hades II", "Rocket League", "Rocket League"][i], seconds: seconds, date: 0, thumb: "" }))
+        property string error: ""
+        property string opened: ""
+        readonly property bool busy: state.saving
+        signal saved()
+        function set(patch) { state = Object.assign({}, state, patch) }
+        function open(target) { opened = target }
+        function record(on) { set({ since: on ? Date.now() : 0 }); if (!on) save() }
+        function save() { set({ saving: true }); saveTimer.start() }
+        property Timer saveTimer: Timer {
+            interval: 800
+            onTriggered: {
+                mockRecorder.set({ saving: false });
+                mockRecorder.clips = [{ id: "clip_new", name: "Hades II", seconds: mockRecorder.state.seconds, date: 0, thumb: "" }].concat(mockRecorder.clips);
+                mockRecorder.saved();
+            }
+        }
+    }
     readonly property bool settingsWritable: true
     property string gameAppid: "1145350"
     readonly property var options: ({
@@ -212,7 +234,7 @@ QtObject {
             cpuPolicies: [{ id: "0", label: "Little (CPU 0-2)", khz: [307200, 979200, 1459200, 1555200, 1785600, 2016000] },
                           { id: "3", label: "Big (CPU 3-6)", khz: [499200, 1209600, 1785600, 2054400, 2323200, 2803200] },
                           { id: "7", label: "Prime (CPU 7)", khz: [595200, 1497600, 1843200, 2092800, 2476800, 3187200] }],
-            gpuMhz: [220, 295, 348, 401, 475, 550, 615, 680, 719, 746, 794, 827, 860, 1000],
+            gpuMhz: [220, 295, 348, 401, 475, 550, 615, 680, 692, 719, 746, 794, 827, 860, 1000],
             gpuStockMhz: 680,
             governors: ["conservative", "ondemand", "schedutil", "performance", "powersave"],
             underclocks: {
@@ -238,7 +260,7 @@ QtObject {
         eco: { governor: "powersave", underclock: "large", cpuMaxKhz: { "0": 1555200, "3": 1209600, "7": 1497600 }, gpuMaxMhz: 401, gpuMinMhz: 220 },
         balanced: { governor: "schedutil", underclock: "medium", cpuMaxKhz: { "0": 2016000, "3": 2054400, "7": 2496000 }, gpuMaxMhz: 599, gpuMinMhz: 220 },
         performance: { governor: "schedutil", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 680, gpuMinMhz: 295 },
-        overclock: { governor: "performance", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 794, gpuMinMhz: 680 }
+        overclock: { governor: "performance", underclock: "none", cpuMaxKhz: { "0": 2016000, "3": 2803200, "7": 3187200 }, gpuMaxMhz: 692, gpuMinMhz: 680 }
     })
     property int chargingFanPercent: 20
 
@@ -277,13 +299,17 @@ QtObject {
     }
     function setChargingFan(percent) { chargingFanPercent = percent }
 
-    // A tuning run that walks the ladder in a few seconds; 860 MHz fails.
+    // A tuning run on a chip capped at 692 MHz that takes a few seconds; the fourth voltage step fails.
     property var overclock: ({
-        offered: true, running: false, status: "passed", stockGpuMhz: 680, progress: 1, blocked: "", fallbackAt: 0,
-        message: "GPU 794 MHz (+114 MHz over stock), CPU boost on",
-        gpu: [{ mhz: 719, result: "pass" }, { mhz: 746, result: "pass" }, { mhz: 794, result: "pass" },
-              { mhz: 827, result: "fail", detail: "wrong results" }, { mhz: 860, result: "untested" }, { mhz: 1000, result: "untested" }],
-        cpuBoost: { available: true, result: "pass" }, result: { gpuMaxMhz: 794, cpuBoost: true }
+        offered: true, running: false, status: "passed", stockGpuMhz: 680, progress: 1, blocked: "", fallbackAt: 0, active: null,
+        message: "GPU 692 MHz, 3 voltage steps lower, CPU boost on",
+        gpu: [{ mhz: 692, result: "pass" }, { mhz: 719, result: "blocked" }, { mhz: 746, result: "untested" }, { mhz: 794, result: "untested" },
+              { mhz: 827, result: "untested" }, { mhz: 860, result: "untested" }, { mhz: 1000, result: "untested" }],
+        clockLimit: { mhz: 692, result: "blocked" },
+        voltage: { available: true, mhz: 692, stockLevel: 224, steps: [{ level: 192, result: "pass" }, { level: 144, result: "pass" },
+                   { level: 128, result: "pass" }, { level: 80, result: "fail" }, { level: 64, result: "untested" }] },
+        cpuBoost: { available: true, result: "pass" }, gain: { gpu: 3.4, cpu: 4.8 },
+        result: { gpuMaxMhz: 692, gpuLevel: 128, voltageSteps: 3, cpuBoost: true }
     })
     property int mockStep: 0
     property Timer mockTune: Timer {
@@ -291,40 +317,54 @@ QtObject {
         repeat: true
         onTriggered: {
             const next = JSON.parse(JSON.stringify(backend.overclock));
-            const fails = 860;
-            if (backend.mockStep < next.gpu.length) {
-                const step = next.gpu[backend.mockStep];
-                step.result = step.mhz >= fails ? "fail" : "pass";
-                next.message = "Testing the GPU at " + (next.gpu[backend.mockStep + 1] || step).mhz + " MHz";
-                next.progress = (backend.mockStep + 1) / (next.gpu.length + 2);
-                if (step.result === "fail") {
-                    for (const later of next.gpu.slice(backend.mockStep + 1)) later.result = "untested";
-                    backend.mockStep = next.gpu.length;
-                } else {
-                    backend.mockStep++;
-                }
+            const levels = next.voltage.steps, at = backend.mockStep++;
+            next.progress = (at + 1) / 8;
+            if (at === 0) {
+                next.gpu[1].result = "blocked";
+                next.clockLimit.result = "blocked";
+                next.message = "Testing the GPU at 692 MHz";
+                next.active = { kind: "gpu", mhz: 692 };
+            } else if (at <= 4) {
+                if (at === 1) { next.gpu[0].result = "pass"; next.voltage.available = true; }
+                else levels[at - 2].result = "pass";
+                next.message = "Testing 692 MHz, " + at + " voltage step" + (at > 1 ? "s" : "") + " lower";
+                next.active = { kind: "voltage", mhz: 692, level: levels[at - 1].level };
+            } else if (at === 5) {
+                levels[3].result = "fail";
+                next.message = "Measuring tuned speed";
+                next.active = { kind: "confirm", mhz: 692, level: 128 };
             } else {
-                const passed = next.gpu.filter(g => g.result === "pass");
-                const best = passed.length ? passed[passed.length - 1].mhz : 680;
                 next.running = false;
                 next.status = "passed";
                 next.progress = 1;
-                next.message = "GPU " + best + " MHz (+" + (best - 680) + " MHz over stock), CPU boost on";
-                next.result = { gpuMaxMhz: best, cpuBoost: true };
+                next.active = null;
+                next.message = "GPU 692 MHz, 3 voltage steps lower, CPU boost on";
+                next.gain = { gpu: 3.4, cpu: 4.8 };
+                next.result = { gpuMaxMhz: 692, gpuLevel: 128, voltageSteps: 3, cpuBoost: true };
                 next.cpuBoost.result = "pass";
                 stop();
             }
             backend.overclock = next;
         }
     }
-    function startOverclockTune() {
+    function clearedOverclock() {
         const next = JSON.parse(JSON.stringify(overclock));
         for (const step of next.gpu) step.result = "untested";
+        for (const step of next.voltage.steps) step.result = "untested";
+        next.voltage.available = false;
+        next.clockLimit.result = "untested";
         next.cpuBoost.result = "untested";
+        next.gain = null;
+        next.active = null;
+        return next;
+    }
+    function startOverclockTune() {
+        const next = clearedOverclock();
         next.running = true;
         next.status = "running";
         next.progress = 0.05;
-        next.message = "Testing the GPU at 719 MHz";
+        next.message = "Checking for a clock limit at 692 MHz";
+        next.active = { kind: "limit", mhz: 719 };
         overclock = next;
         mockStep = 0;
         mockTune.start();
@@ -338,8 +378,7 @@ QtObject {
         overclock = next;
     }
     function resetOverclockTune() {
-        const next = JSON.parse(JSON.stringify(overclock));
-        for (const step of next.gpu) step.result = "untested";
+        const next = clearedOverclock();
         next.status = "idle";
         next.message = "";
         next.result = null;

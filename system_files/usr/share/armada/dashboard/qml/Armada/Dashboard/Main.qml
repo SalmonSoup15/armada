@@ -28,7 +28,7 @@ Window {
         target: win.backend.vela
         property: "watch"
         value: win.blanked ? "" : win.currentIndex <= 1 ? win.backend.gameAppid
-             : win.currentIndex === 4 ? settingsPage.gameShown : ""
+             : win.currentIndex === win.settingsTab ? settingsPage.gameShown : ""
     }
 
     Timer {
@@ -43,13 +43,15 @@ Window {
         { title: "Performance", short: "Power", icon: "gauge" },
         { title: "Lighting", short: "LEDs", icon: "bulb" },
         { title: "Performance Monitor", short: "Monitor", icon: "chart" },
-        { title: "Settings", short: "Settings", icon: "sliders" },
-        { title: "Keyboard and Trackpad", short: "Keys", icon: "keyboard" }
+        { title: "Recording", short: "Record", icon: "record" },
+        { title: "Keyboard and Trackpad", short: "Keys", icon: "keyboard" },
+        { title: "Settings", short: "", icon: "gear" }
     ]
 
     // The keyboard tab opens while Steam wants a keyboard, then gives way to
     // whatever was showing. Leaving it early hands that field back to Steam.
     readonly property int keyboardTab: 5
+    readonly property int settingsTab: 6
     property int returnIndex: backend.startPage === keyboardTab ? 0 : backend.startPage
     property bool declined: false
     property var before: null
@@ -231,7 +233,8 @@ Window {
         PerformancePage { anchors.fill: parent; pageIndex: 1; currentIndex: win.currentIndex; backend: win.backend }
         LightingPage { anchors.fill: parent; pageIndex: 2; currentIndex: win.currentIndex; backend: win.backend }
         MonitorPage { anchors.fill: parent; pageIndex: 3; currentIndex: win.currentIndex; backend: win.backend }
-        SettingsPage { id: settingsPage; anchors.fill: parent; pageIndex: 4; currentIndex: win.currentIndex; backend: win.backend }
+        RecordingPage { anchors.fill: parent; pageIndex: 4; currentIndex: win.currentIndex; backend: win.backend }
+        SettingsPage { id: settingsPage; anchors.fill: parent; pageIndex: win.settingsTab; currentIndex: win.currentIndex; backend: win.backend }
         KeyboardPage {
             id: keyboardPage
             objectName: "keyboard-page"

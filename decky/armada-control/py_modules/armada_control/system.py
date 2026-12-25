@@ -15,6 +15,7 @@ SLEEP_DEBUG_MODULE = Path("/usr/lib/armada/armada_sleep_debug.py")
 SLEEP_LOG_HOOK_SOURCE = Path(__file__).with_name("sleep_debug_hook.sh")
 SLEEP_LOG_HOOK = Path("/etc/armada/sleep-debug-hook")
 SLEEP_LOG_DROPIN = Path("/etc/systemd/system/systemd-suspend.service.d/90-armada-sleep-debug.conf")
+OVERCLOCK_STATE = Path("/var/lib/armada/overclock.json")
 PANEL_CALIBRATION = "/usr/libexec/armada/panel-calibration"
 SLEEP_MODE_LABELS = {
     "s2idle": "Native",
@@ -467,10 +468,24 @@ def cpu_policies(sysfs):
     return sorted(policies, key=lambda policy: policy["id"])
 
 
+def gpu_clock_ceiling(env):
+    """The known firmware clock limit in MHz, or 0 once tuning has shown this chip passes it."""
+    limit = str(env.get("ARMADA_GPU_CLOCK_LIMIT_MHZ", "")).strip()
+    try:
+        if json.loads(OVERCLOCK_STATE.read_text(encoding="utf-8"))["clockLimit"]["result"] == "open":
+            return 0
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return int(limit) if limit.isdigit() else 0
+
+
 def freq_limits(env=None, sysfs=Path("/sys")):
     env = device_env() if env is None else env
     gpu = gpu_devfreq(sysfs)
     gpu_hz = freq_list(gpu / "available_frequencies") if gpu else []
+    ceiling = gpu_clock_ceiling(env)
+    if ceiling:
+        gpu_hz = [hz for hz in gpu_hz if hz // 1_000_000 <= ceiling] or gpu_hz
     stock = str(env.get("ARMADA_GPU_STOCK_MAX_MHZ", "")).strip()
     stock_hz = 0
     if gpu_hz:

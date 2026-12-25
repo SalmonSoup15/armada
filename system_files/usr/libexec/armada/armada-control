@@ -64,7 +64,14 @@ STEAM_REQUESTS_PATH = Path("/run/armada/steam-requests.json")
 STEAM_KEYBOARD_PATH = Path("/run/armada/steam-keyboard.json")
 STEAM_KEYBOARD_COMMANDS = ("enter", "close")
 VELA_REQUESTS_PATH = Path("/run/armada/vela-requests.json")
-VELA_REQUESTS_KEPT = 16
+RECORDING_REQUESTS_PATH = Path("/run/armada/recording-requests.json")
+REQUESTS_KEPT = 16
+RECORDING_SETTINGS = {
+    "flashback": (True, False),
+    "seconds": (10, 20, 30, 45, 60, 120, 300),
+    "fps": (30, 60),
+    "quality": ("low", "medium", "high", "ultra"),
+}
 VELA_UPSCALE = ("off", "light", "balanced", "sharpest")
 VELA_FRAMEGEN = {
     "on": (True, False),
@@ -78,6 +85,7 @@ COMPOSITE_DEVICE = "org.shadowblip.Input.CompositeDevice"
 INPUTPLUMBER_MANAGER = "/org/shadowblip/InputPlumber/Manager"
 INPUT_MANAGER = "org.shadowblip.InputManager"
 BUTTONS_CHECK_INTERVAL = 10
+BUTTON_SIGNALS = None
 POWER_PROFILES = ("eco", "balanced", "performance")
 OVERCLOCK_UNIT = "armada-overclock-tune.service"
 BOTTOM_SCREEN_BRIGHTNESS_SYNC_PATH = Path("/etc/armada/bottom-screen-brightness-sync")
@@ -1095,6 +1103,8 @@ def action_get_overclock_tune(request):
     state = armada_overclock.public_state()
     offered = overclock_offered(env)
     state["offered"] = offered
+    limit = str(env.get("ARMADA_GPU_CLOCK_LIMIT_MHZ", "")).strip()
+    state["clockLimit"]["mhz"] = int(limit) if limit.isdigit() else 0
     state["blocked"] = armada_overclock.Tuner(env).check() if offered and not state["running"] else ""
     return state
 
@@ -1218,6 +1228,86 @@ def _vela_change(change):
     return {"appid": appid, "framegen": framegen}
 
 
+def _append_change(path, change):
+    """(changes, seq) with the change queued; seq is the time in ms, so it also says when."""
+    try:
+        changes = json.loads(path.read_text(encoding="utf-8"))["changes"]
+    except (OSError, ValueError, KeyError):
+        changes = []
+    if change is None:
+        return changes, None
+    seq = max(time.time_ns() // 1_000_000, changes[-1]["seq"] + 1 if changes else 0)
+    return [*changes, {"seq": seq, **change}][-REQUESTS_KEPT:], seq
+
+
+def queue_recording(change):
+    changes, seq = _append_change(RECORDING_REQUESTS_PATH, change)
+    atomic_write(RECORDING_REQUESTS_PATH, json.dumps({"changes": changes}) + "\n")
+    return {"seq": seq}
+
+
+def action_recording(request):
+    """Asks Armada Control's frontend, which reaches Steam's Game Recording, for one thing."""
+    change = {key: value for key, value in request.items() if key != "action"}
+    if len(change) != 1:
+        raise ValueError("invalid recording request")
+    (key, value), = change.items()
+    if key == "save":
+        valid = value is True
+    elif key == "record":
+        valid = isinstance(value, bool)
+    elif key == "open":
+        valid = isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value)
+    else:
+        valid = key == "set" and isinstance(value, dict) and value and all(
+            any(type(choice) is type(option) and choice == option for option in RECORDING_SETTINGS.get(name, ()))
+            for name, choice in value.items())
+    if not valid:
+        raise ValueError("invalid recording request")
+    return queue_recording(change)
+
+
+class ButtonSignals:
+    """Hears the remapped buttons that ask Armada for something, which InputPlumber announces on D-Bus."""
+
+    COMMAND = ("/usr/bin/busctl", "--system", "--json=short", "monitor",
+               "--match=type='signal',interface='org.shadowblip.Input.DBusDevice',member='InputEvent'")
+
+    def __init__(self, selector):
+        self.selector = selector
+        self.process = None
+        self.pending = b""
+
+    def follow(self, wanted):
+        if self.process and (not wanted or self.process.poll() is not None):
+            self.stop()
+        if wanted and not self.process:
+            self.process = subprocess.Popen(self.COMMAND, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.pending = b""
+            self.selector.register(self.process.stdout, selectors.EVENT_READ, self.read)
+
+    def stop(self):
+        self.selector.unregister(self.process.stdout)
+        self.process.stdout.close()
+        self.process.kill()
+        self.process.wait()
+        self.process = None
+
+    def read(self):
+        data = os.read(self.process.stdout.fileno(), 65536)
+        if not data:
+            self.stop()
+            return
+        *lines, self.pending = (self.pending + data).split(b"\n")
+        for line in lines:
+            try:
+                event, value = json.loads(line)["payload"]["data"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if event == armada_buttons.FLASHBACK and value:
+                queue_recording({"save": True})
+
+
 def action_vela(request, pid):
     watch = request.get("watch")
     if watch is not None:
@@ -1225,16 +1315,9 @@ def action_vela(request, pid):
     change = request.get("change")
     if change is not None:
         change = _vela_change(change)
-    try:
-        previous = json.loads(VELA_REQUESTS_PATH.read_text(encoding="utf-8"))["changes"]
-    except (OSError, ValueError, KeyError):
-        previous = []
-    seq = None
-    if change is not None:
-        seq = max(time.time_ns() // 1_000_000, previous[-1]["seq"] + 1 if previous else 0)
-        previous = [*previous, {"seq": seq, **change}][-VELA_REQUESTS_KEPT:]
+    changes, seq = _append_change(VELA_REQUESTS_PATH, change)
     # Watching lasts only as long as the process that asked for it.
-    atomic_write(VELA_REQUESTS_PATH, json.dumps({"pid": pid, "watch": watch, "changes": previous}) + "\n")
+    atomic_write(VELA_REQUESTS_PATH, json.dumps({"pid": pid, "watch": watch, "changes": changes}) + "\n")
     return {"seq": seq}
 
 
@@ -1264,6 +1347,8 @@ def ensure_buttons(env=None):
     if not armada_buttons.layout(device_id):
         return
     mapping = armada_buttons.load(armada_buttons.SETTINGS)
+    if BUTTON_SIGNALS:
+        BUTTON_SIGNALS.follow(armada_buttons.signals(device_id, mapping))
     profile = armada_buttons.profile_yaml(device_id, mapping)
     wanted = armada_buttons.profile_name(device_id, mapping)
     for path in composite_devices():
@@ -1784,6 +1869,7 @@ SESSION_SETTINGS = {
     "request_steam_brightness": action_request_steam_brightness,
     "get_buttons": action_get_buttons,
     "set_buttons": action_set_buttons,
+    "recording": action_recording,
 }
 
 
@@ -1860,10 +1946,11 @@ def bind_socket(path, mode, group=None):
 
 
 def main():
-    global PERF
+    global PERF, BUTTON_SIGNALS
     SOCKET.parent.mkdir(parents=True, exist_ok=True)
     selector = selectors.DefaultSelector()
     PERF = PerfManager(selector)
+    BUTTON_SIGNALS = ButtonSignals(selector)
     bottom_screen_backlight = secondary_backlight()
     restore_bottom_screen_brightness(bottom_screen_backlight)
     # Root-only socket; config rendering still belongs to the plugin client.

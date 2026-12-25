@@ -1,8 +1,9 @@
 import { toaster } from "@decky/api";
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "./components/Section";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getConfig, getInitialConfig, getStartupConfig, saveTweaks } from "./backend";
+import { SettingsPageFrame } from "./components/SettingsPageFrame";
 import { TabNavigation } from "./components/TabNavigation";
 import { useDebouncedSave } from "./hooks/useDebouncedSave";
 import { useTabData } from "./hooks/useTabData";
@@ -20,22 +21,27 @@ import { Compatibility } from "./tabs/Compatibility";
 import { Profiles } from "./tabs/Profiles";
 import { Controller } from "./tabs/Controller";
 import { System } from "./tabs/System";
+import { Recording } from "./tabs/Recording";
 import { RGB } from "./tabs/RGB";
+import { BottomScreen } from "./tabs/BottomScreen";
 import { Settings, SshSetting } from "./tabs/Settings";
 import { SleepLogs } from "./components/SleepLogs";
 import { About } from "./tabs/About";
-import { hasAboutConfig, hasControllerConfig, hasProfilesConfig, hasSshConfig, initialConfigFields, mergeConfigSection } from "./lib/configSections";
+import { hasAboutConfig, hasControllerConfig, hasExperimentalConfig, hasProfilesConfig, hasSshConfig, initialConfigFields, mergeConfigSection } from "./lib/configSections";
 import { configFieldRevision } from "./lib/configMutation";
 import type { Config } from "./types";
 
-export function Content() {
+export type PageId = "Compatibility" | "Profiles" | "Controller" | "RGB" | "BottomScreen" | "Settings";
+
+// All tabs in the Quick Access Menu, or the one named as a page of Steam's Settings.
+export function Content({ page }: { page?: PageId } = {}) {
   useLocale();
-  const [tab, setTab] = useState("Compatibility");
+  const [tab, setTab] = useState<string>(page ?? "Compatibility");
   const [gameBack, setGameBack] = useState<(() => void) | null>(null);
   const updateGameBack = useCallback((handler: (() => void) | null) => setGameBack(() => handler), []);
   const latestGameBack = useRef(gameBack);
   latestGameBack.current = gameBack;
-  useEffect(() => onGameSettingsRequest((game) => {
+  useEffect(() => page ? undefined : onGameSettingsRequest((game) => {
     setTab("Compatibility");
     latestGameBack.current?.();
     setConfig((current) => current ? { ...current, selectedGame: null, viewedGame: game } : current);
@@ -96,7 +102,7 @@ export function Content() {
     return () => window.clearInterval(timer);
   }, [!!config]);
   const host = useRef<HTMLDivElement>(null);
-  const data = useTabData(config, setConfig, tab, host);
+  const data = useTabData(config, setConfig, tab === "BottomScreen" ? "Settings" : tab, host);
   const saveTweaksNow = useDebouncedSave({ config, snapshot: savedTweaksSnapshot, save: saveTweaks, setConfig, onError: (error) => {
     toaster.toast({ title: t("navigation.games"), body: t("gameSettings.updateError", { error: String(error) }) });
     return load();
@@ -107,6 +113,12 @@ export function Content() {
     </div>
     <ButtonRow layout="below" onClick={() => { void load(getInitialConfig); }}>{t("common.retry")}</ButtonRow>
   </PanelSection> : <LoadingState label={t("common.loadingSettings")} />;
+  const bottomScreen = config && <ConfigSection config={config} state={data.experimental} loaded={hasExperimentalConfig} compact>
+    {(current) => <BottomScreen config={current} setConfig={setConfig} />}
+  </ConfigSection>;
+  const about = config && <ConfigSection config={config} state={data.about} loaded={hasAboutConfig}>
+    {(current) => <About config={current} />}
+  </ConfigSection>;
   const panels: Record<string, ReactNode> = config ? {
     Compatibility: <Compatibility onBackChange={updateGameBack} config={{ ...config, installedGames: data.library.value ?? config.installedGames }} library={data.library} setConfig={setConfig} saveTweaksNow={saveTweaksNow} state={data.game} />,
     RGB: <RGB state={data.rgb} />,
@@ -122,13 +134,19 @@ export function Content() {
           {ssh => <SshSetting config={ssh} setConfig={setConfig} />}
         </ConfigSection>
       } />
+      {page ? null : bottomScreen}
       <System config={config} setConfig={setConfig} deviceState={data.device} />
       <SleepLogs state={data.logs} saving={data.savingLogs} setSaving={data.setSavingLogs} />
+      {page ? about : null}
     </>,
-    About: <ConfigSection config={config} state={data.about} loaded={hasAboutConfig}>
-      {(current) => <About config={current} />}
-    </ConfigSection>,
+    BottomScreen: bottomScreen,
+    Recording: <Recording active={tab === "Recording"} />,
+    About: about,
   } : {};
+  if (page) return <>
+    <ArmadaStyles />
+    <SettingsPageFrame rootRef={host} onBack={page === "Compatibility" ? gameBack : null}>{config ? panels[page] : startup}</SettingsPageFrame>
+  </>;
   return <>
     <ArmadaStyles />
     <TabNavigation
@@ -141,6 +159,7 @@ export function Content() {
         { id: "Profiles", title: t("navigation.profiles"), icon: tabIcons.Power },
         { id: "Controller", title: t("navigation.controller"), icon: tabIcons.Controller },
         ...(config?.rgbSupported ? [{ id: "RGB", title: t("navigation.rgb"), icon: tabIcons.RGB }] : []),
+        { id: "Recording", title: t("recording.title"), icon: tabIcons.Recording },
         { id: "Settings", title: t("navigation.settings"), icon: tabIcons.DeviceSettings },
         { id: "About", title: t("navigation.about"), icon: tabIcons.About },
       ].map((item) => ({ ...item, content: config ? panels[item.id] : startup }))}

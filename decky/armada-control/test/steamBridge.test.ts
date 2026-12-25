@@ -76,9 +76,12 @@ function load({ display, replies = [], store, windows = [] }: { display?: unknow
   };
   const ui = { GamepadButton: { OK: 1, CANCEL: 2 }, Router: { WindowStore: { SteamUIWindows: windows } } };
   const keyboardModule = loadModule("lib/steamKeyboard.ts", { "@decky/ui": ui }, { window });
+  const recording: unknown[] = [];
   const vela = { loaded: false, asked: [] as unknown[] };
   const module = loadModule("lib/steamBridge.ts", {
     "./velaBridge": { VelaBridge: class { installed() { return vela.loaded; } update(requests: unknown) { vela.asked.push(requests); } } },
+    "./recorder": { recorder: {}, reportRecordingError: String },
+    "./recorderBridge": { RecorderBridge: class { update(changes: unknown) { recording.push(changes); } } },
     "./steamKeyboard": keyboardModule,
     "../backend": {
       steamBridge: async (brightness: number | null, keyboard: boolean, loaded: boolean) => {

@@ -1,6 +1,6 @@
 import { toaster } from "@decky/api";
 import { useRef, useState } from "react";
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import type { Dispatch, SetStateAction } from "react";
 import { getControllerConfig, setGyroEnabled as applyGyroEnabled, setGyroOrientation as applyGyroOrientation, setControllerType as applyControllerType, setRumbleStrength as applyRumbleStrength } from "../backend";
 import { openCalibration } from "../components/Calibration";

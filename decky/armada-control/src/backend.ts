@@ -1,8 +1,9 @@
 import { call } from "@decky/api";
 import { configChanges } from "./lib/configPatch";
 import { waitForPendingSaves } from "./lib/configSaveQueue";
+import type { RecorderChange } from "./lib/recorder";
 import type { ConfigPatch } from "./lib/configPatch";
-import type { AboutConfig, CalibrationState, CompatAppliedState, ControllerConfig, CurvesState, DeviceConfig, ExperimentalConfig, FanCurve, FullConfig, GameMaintenanceState, GyroOrientation, InitialConfig, PanelAttr, PanelCalibration, PanelRate, PanelStep, OverclockTune, PowerProfile, ProfilesConfig, RgbConfig, SleepLogsStatus, Tweaks } from "./types";
+import type { AboutConfig, BottomScreenOptions, DashboardPreferences, CalibrationState, CompatAppliedState, ControllerConfig, CurvesState, DeviceConfig, ExperimentalConfig, FanCurve, FullConfig, GameMaintenanceState, GyroOrientation, InitialConfig, PanelAttr, PanelCalibration, PanelRate, PanelStep, OverclockTune, PowerProfile, ProfilesConfig, RgbConfig, SleepLogsStatus, Tweaks } from "./types";
 
 function shareStartupRead<T>(read: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined;
@@ -44,6 +45,11 @@ export const stepPanel = (attr: PanelAttr, direction: "faster" | "slower") =>
 export const setPanel = (attr: PanelAttr, value: number) => call<[PanelAttr, number], boolean>("set_panel", attr, value);
 export const savePanel = (attr: PanelAttr) => call<[PanelAttr], { saved: number | null }>("save_panel", attr);
 export const setBottomScreenEnabled = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_enabled", enabled);
+export const getBottomScreenOptions = () => call<[], BottomScreenOptions>("get_bottom_screen_options");
+export const setDashboardPreference = <K extends keyof DashboardPreferences>(key: K, value: DashboardPreferences[K]) =>
+  call<[K, DashboardPreferences[K]], DashboardPreferences>("set_dashboard_preference", key, value);
+export const setBottomScreenButtons = (mapping: Record<string, string>) =>
+  call<[Record<string, string>], Record<string, string>>("set_bottom_screen_buttons", mapping);
 export const setBottomShell = (shell: string) => call<[string], string>("set_bottom_shell", shell);
 export type VelaChange = {
   seq: number;
@@ -52,9 +58,10 @@ export type VelaChange = {
   upscale?: string;
 };
 export type VelaRequests = { watch: string | null; changes: VelaChange[] };
-export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null }; vela?: VelaRequests };
+export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null }; vela?: VelaRequests; recording?: RecorderChange[] };
 export const steamBridge = (brightness: number | null, keyboard: boolean, vela: boolean) =>
   call<[number | null, boolean, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard, vela);
+export const reportRecordingState = (state: Record<string, unknown>) => call<[Record<string, unknown>], void>("recording_state", state);
 export const reportVelaState = (state: Record<string, unknown>) => call<[Record<string, unknown>], void>("vela_state", state);
 export const setBottomScreenBrightness = (brightness: number) => call<[number], number>("set_bottom_screen_brightness", brightness);
 export const setBottomScreenBrightnessSync = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_brightness_sync", enabled);

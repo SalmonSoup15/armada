@@ -1,4 +1,4 @@
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { ReadOnlyRow } from "../components/widgets";
 import { t } from "../i18n";
 import type { AboutConfig } from "../types";

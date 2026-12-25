@@ -3,6 +3,7 @@
 import configparser
 import json
 import re
+import selectors
 import importlib.machinery
 import importlib.util
 import struct
@@ -148,7 +149,35 @@ with tempfile.TemporaryDirectory() as tmp:
     refused({"action": "vela", "watch": "../x"})
     for _ in range(20):
         control.handle_session({**vela, "change": {"appid": "620", "upscale": "off"}}, Conn(1000))
-    assert len(json.loads(control.VELA_REQUESTS_PATH.read_text())["changes"]) == control.VELA_REQUESTS_KEPT
+    assert len(json.loads(control.VELA_REQUESTS_PATH.read_text())["changes"]) == control.REQUESTS_KEPT
+
+    # Recording requests carry one checked thing each, and are queued the same way.
+    control.RECORDING_REQUESTS_PATH = tmp / "run/recording-requests.json"
+    first = control.handle_session({"action": "recording", "save": True}, Conn(1000))["seq"]
+    second = control.handle_session({"action": "recording", "set": {"flashback": True, "seconds": 30}}, Conn(1000))["seq"]
+    assert first < second
+    assert json.loads(control.RECORDING_REQUESTS_PATH.read_text()) == {
+        "changes": [{"seq": first, "save": True}, {"seq": second, "set": {"flashback": True, "seconds": 30}}]}
+    for bad in ({}, {"save": False}, {"save": 1}, {"record": 1}, {"open": "../x"}, {"open": 3}, {"set": {}}, {"set": {"seconds": 31}},
+                {"set": {"seconds": True}}, {"set": {"flashback": 1}}, {"set": {"path": "/etc"}}, {"save": True, "record": True}):
+        refused({"action": "recording", **bad})
+
+    # A screen button set to Flashback is heard on D-Bus, once per press.
+    selector = selectors.DefaultSelector()
+    signals = control.ButtonSignals(selector)
+    line = '{"type":"signal","member":"InputEvent","payload":{"type":"sd","data":["%s",%s]}}'
+    signals.COMMAND = ["/bin/printf", "%s\\n", "garbage", line % ("ui_guide", "1.0"), line % ("armada_flashback", "1.0"),
+                       line % ("armada_flashback", "0.0")]
+    signals.follow(False)
+    assert signals.process is None
+    before = len(json.loads(control.RECORDING_REQUESTS_PATH.read_text())["changes"])
+    signals.follow(True)
+    while signals.process:
+        for key, _ in selector.select(5):
+            key.data()
+    changes = json.loads(control.RECORDING_REQUESTS_PATH.read_text())["changes"]
+    assert len(changes) == before + 1 and changes[-1]["save"] is True, changes
+    assert not selector.get_map(), "a listener that ends is dropped, for the next check to restart"
 
     # Button remaps are validated, saved, and loaded into InputPlumber as root.
     control.device_env = lambda: {"ARMADA_DEVICE_ID": "ayn-thor"}
@@ -309,7 +338,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "invalid power profile" in refused({"action": "set_profile_limits", "profile": "overclock", "gpuMaxMhz": 719})
     assert control.handle_session({"action": "get_overclock_tune"}, Conn(1000))["offered"] is False
     assert "no overclock" in refused({"action": "start_overclock_tune"})
-    control.device_env = lambda: dict(stock_env, ARMADA_OVERCLOCK="1")
+    control.device_env = lambda: dict(stock_env, ARMADA_OVERCLOCK="1", ARMADA_GPU_CLOCK_LIMIT_MHZ="692")
     assert "invalid GPU limit" in refused({"action": "set_profile_limits", "profile": "performance", "gpuMaxMhz": 719})
     control.handle_session({"action": "set_profile_limits", "profile": "overclock", "gpuMaxMhz": 794}, Conn(1000))
     saved = configparser.ConfigParser(interpolation=None)
@@ -321,6 +350,7 @@ with tempfile.TemporaryDirectory() as tmp:
     control.armada_overclock.Tuner.check = lambda self: "Close the game first."
     state = control.handle_session({"action": "get_overclock_tune"}, Conn(1000))
     assert state["offered"] is True and state["blocked"] == "Close the game first." and state["running"] is False
+    assert state["clockLimit"] == {"mhz": 692, "result": "untested"} and state["gain"] is None
     assert "Close the game" in refused({"action": "start_overclock_tune"})
     control.armada_overclock.Tuner.check = lambda self: ""
     control.run = lambda command, timeout=20: starts.append(command)

@@ -3,7 +3,8 @@
 Steam owns the top screen's brightness slider and knows when a text field wants
 a keyboard, so the dashboard reads both from here and asks the frontend to act
 through Steam itself. Vela, when installed, is changed the same way: only the
-frontend can call another plugin and set a game's launch options.
+frontend can call another plugin and set a game's launch options. So is Steam's
+Game Recording, which also saves a Flashback when a screen button asks for one.
 """
 import json
 import os
@@ -15,6 +16,8 @@ REQUESTS_PATH = Path("/run/armada/steam-requests.json")
 KEYBOARD_PATH = Path("/run/armada/steam-keyboard.json")
 VELA_REQUESTS_PATH = Path("/run/armada/vela-requests.json")
 VELA_STATE_PATH = Path("/run/armada/vela-state.json")
+RECORDING_REQUESTS_PATH = Path("/run/armada/recording-requests.json")
+RECORDING_STATE_PATH = Path("/run/armada/recording-state.json")
 PROC = Path("/proc")
 
 _state = {}
@@ -71,15 +74,26 @@ def _alive(pid):
     return type(pid) is int and (PROC / str(pid)).exists()
 
 
+def _new_changes(name, request):
+    """The queued changes not handed out yet. Those already waiting at startup are stale."""
+    changes = [c for c in request.get("changes") or [] if isinstance(c, dict) and type(c.get("seq")) is int]
+    last = max((c["seq"] for c in changes), default=0)
+    handled = _handled.get(name, last)
+    _handled[name] = max(handled, last)
+    return [c for c in changes if c["seq"] > handled]
+
+
 def _vela_requests():
     """The game whose Vela settings the dashboard shows, and its changes not handed out yet."""
     request = _read(VELA_REQUESTS_PATH)
-    changes = [c for c in request.get("changes") or [] if isinstance(c, dict) and type(c.get("seq")) is int]
-    last = max((c["seq"] for c in changes), default=0)
-    handled = _handled.get("vela", last)
-    _handled["vela"] = max(handled, last)
     return {"watch": request.get("watch") if _alive(request.get("pid")) else None,
-            "changes": [c for c in changes if c["seq"] > handled]}
+            "changes": _new_changes("vela", request)}
+
+
+def recording_state(state):
+    if not isinstance(state, dict):
+        raise ValueError("invalid recording state")
+    _write_state(RECORDING_STATE_PATH, state)
 
 
 def vela_state(state):
@@ -115,4 +129,5 @@ def exchange(brightness, keyboard=False, vela=False):
         command = request.get("command")
         reply["keyboard"]["command"] = command if command in ("enter", "close") else None
     reply["vela"] = _vela_requests()
+    reply["recording"] = _new_changes("recording", _read(RECORDING_REQUESTS_PATH))
     return reply

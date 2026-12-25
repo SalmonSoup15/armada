@@ -1,6 +1,6 @@
 import { definePlugin } from "@decky/api";
 import { getCompatApplied, getCompatMappings, getInitialConfig, getStartupConfig, saveCompatApplied } from "./backend";
-import { Content } from "./Content";
+import { ContentRoot } from "./components/ContentRoot";
 import type { InstalledGame } from "./types";
 import {
   configureCompatPolicy,
@@ -16,8 +16,10 @@ import {
 import { factoryDefaultTransition } from "./lib/protonPolicy";
 import { registerSteamProfileLocalization } from "./lib/steamProfileLocalization";
 import { registerLockWatcher } from "./lib/lockWatcher";
+import { recorder } from "./lib/recorder";
 import { registerSteamBridge } from "./lib/steamBridge";
 import { registerLowPowerDownloadEntry } from "./lib/lowPowerDownloads";
+import { registerArmadaSettings } from "./settings";
 import { registerGameSettingsShortcut } from "./lib/gameSettingsShortcut";
 import { runGameSettingsMutation } from "./lib/gameSettingsQueue";
 
@@ -28,6 +30,7 @@ export default definePlugin(() => {
   const unregisterSteamBridge = registerSteamBridge();
   const unregisterLowPowerDownloadEntry = registerLowPowerDownloadEntry();
   const unregisterGameSettingsShortcut = registerGameSettingsShortcut();
+  const unregisterSettingsPages = registerArmadaSettings();
   const persistHandledGames = () => {
     persistCompatHandledGames(saveCompatApplied).catch(() => {});
   };
@@ -118,7 +121,7 @@ export default definePlugin(() => {
     .catch(() => {});
   return {
     name: "Armada Control",
-    content: <Content />,
+    content: <ContentRoot />,
     onDismount() {
       cancelled = true;
       decky?.removeEventListener?.("loader/import_plugin", onPluginLoaded);
@@ -126,8 +129,10 @@ export default definePlugin(() => {
       unregisterProfileLocalization();
       unregisterLockWatcher();
       unregisterSteamBridge();
+      recorder.stop();
       unregisterLowPowerDownloadEntry();
       unregisterGameSettingsShortcut();
+      unregisterSettingsPages();
     },
     icon: (
       <svg

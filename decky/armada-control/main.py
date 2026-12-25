@@ -1,5 +1,6 @@
 import asyncio
 
+from armada_control import bottom_screen
 from armada_control.calibration import (
     begin_session,
     controller_state,
@@ -57,6 +58,7 @@ from armada_control.system import (
     set_swipe_gestures_enabled,
 )
 from armada_control.steam_bridge import exchange as exchange_steam_state
+from armada_control.steam_bridge import recording_state as write_recording_state
 from armada_control.steam_bridge import vela_state as write_vela_state
 from armada_control.tweaks import load_compat_applied, patch_tweaks, save_compat_applied, save_tweaks
 from armada_control.fan_curves import get_state as get_fans_state, save_all as save_fan_curves, save_charging_pwm
@@ -170,8 +172,20 @@ class Plugin:
     async def set_bottom_shell(self, shell):
         return await asyncio.to_thread(set_bottom_shell, shell)
 
+    async def get_bottom_screen_options(self):
+        return await asyncio.to_thread(bottom_screen.options)
+
+    async def set_dashboard_preference(self, key, value):
+        return await asyncio.to_thread(bottom_screen.set_preference, key, value)
+
+    async def set_bottom_screen_buttons(self, mapping):
+        return await asyncio.to_thread(bottom_screen.set_buttons, mapping)
+
     async def steam_bridge(self, brightness, keyboard, vela):
         return await asyncio.to_thread(exchange_steam_state, brightness, keyboard, vela)
+
+    async def recording_state(self, state):
+        return await asyncio.to_thread(write_recording_state, state)
 
     async def vela_state(self, state):
         return await asyncio.to_thread(write_vela_state, state)
