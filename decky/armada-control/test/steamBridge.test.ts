@@ -6,7 +6,7 @@ type Reply = { brightness?: number | null; claimed?: boolean; command?: string |
 
 class FakeElement {
   children: FakeElement[] = [];
-  style: Record<string, string> = { opacity: "", pointerEvents: "" };
+  style: Record<string, string> = { opacity: "", pointerEvents: "", position: "", width: "", bottom: "" };
   isConnected = true;
   parentElement: FakeElement | null;
   height: number;
@@ -61,7 +61,7 @@ function steamWindow(value = false) {
   };
 }
 
-function load({ display, replies = [], store, windows = [] }: { display?: unknown; replies?: Array<Reply | null>; store?: unknown; windows?: any[] } = {}) {
+function load({ display, replies = [], store, windows = [], screen = { locked: false } }: { screen?: { locked: boolean }; display?: unknown; replies?: Array<Reply | null>; store?: unknown; windows?: any[] } = {}) {
   const sent: Array<[number | null, boolean]> = [];
   const polls: Array<() => void> = [];
   const finders = new Map<number, () => void>();
@@ -83,6 +83,7 @@ function load({ display, replies = [], store, windows = [] }: { display?: unknow
     "./recorder": { recorder: {}, reportRecordingError: String },
     "./recorderBridge": { RecorderBridge: class { update(changes: unknown) { recording.push(changes); } } },
     "./steamKeyboard": keyboardModule,
+    "./lockWatcher": { bottomScreenLocked: () => screen.locked },
     "../backend": {
       steamBridge: async (brightness: number | null, keyboard: boolean, loaded: boolean) => {
         assert.equal(loaded, vela.loaded);
@@ -183,13 +184,32 @@ test("hides Steam's keyboard only while the dashboard has claimed it", async () 
   const { wrapper, key } = steam.mount();
   find();
   assert.equal(wrapper.style.opacity, "0");
+  assert.equal(wrapper.style.position, "fixed", "its space goes back to the page");
   assert.equal(steam.root.style.opacity, "");
   assert.equal(key.style.opacity, "");
   await settle();
   await tick();
   await tick();
   assert.equal(wrapper.style.opacity, "");
+  assert.equal(wrapper.style.position, "");
   assert.equal(steam.VirtualKeyboardManager.IsShowingVirtualKeyboard.Value, true);
+});
+
+test("keeps Steam's keyboard while the bottom screen is dark", async () => {
+  const steam = steamWindow();
+  const screen = { locked: true };
+  const { module, tick, find } = load({ windows: [steam], replies: Array(9).fill({ claimed: true }), screen });
+  module.registerSteamBridge();
+  await tick();
+  steam.set(true);
+  const { wrapper } = steam.mount();
+  await tick();
+  find();
+  assert.equal(wrapper.style.opacity, "");
+  screen.locked = false;
+  await tick();
+  find();
+  assert.equal(wrapper.style.opacity, "0");
 });
 
 test("a controller press shows the hidden keyboard instead of typing on it", async () => {

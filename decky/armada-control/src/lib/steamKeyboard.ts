@@ -30,7 +30,8 @@ export function keyboardElement(doc: Document): HTMLElement | null {
 
 // Follows Steam's on-screen keyboard, which opens for its own text fields and
 // for games and apps that ask. While the bottom screen shows a keyboard, Steam's
-// is only made invisible: closing it would end the text entry.
+// is only made invisible: closing it would end the text entry. It is also taken
+// out of the page's layout, or the space it had would stay as a black box.
 export class SteamKeyboard {
   private watched = new Map<KeyboardManager, Watched>();
   private claimed = false;
@@ -112,9 +113,8 @@ export class SteamKeyboard {
       this.finder = window.setTimeout(() => this.update(), FIND_MS);
       return;
     }
-    const { opacity, pointerEvents } = element.style;
-    element.style.opacity = "0";
-    element.style.pointerEvents = "none";
+    const { opacity, pointerEvents, position, width, bottom } = element.style;
+    Object.assign(element.style, { opacity: "0", pointerEvents: "none", position: "fixed", width: "100%", bottom: "0" });
     // Controller input still reaches the invisible keys, so a press shows them instead.
     const onButton = (event: Event) => {
       const { button, source } = (event as CustomEvent).detail ?? {};
@@ -130,8 +130,7 @@ export class SteamKeyboard {
       element,
       restore: () => {
         steamWindow.removeEventListener("vgp_onbuttondown", onButton, true);
-        element.style.opacity = opacity;
-        element.style.pointerEvents = pointerEvents;
+        Object.assign(element.style, { opacity, pointerEvents, position, width, bottom });
       },
     };
   }

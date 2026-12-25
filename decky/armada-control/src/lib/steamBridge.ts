@@ -1,4 +1,5 @@
 import { reportRecordingState, reportVelaState, steamBridge } from "../backend";
+import { bottomScreenLocked } from "./lockWatcher";
 import { recorder, reportRecordingError } from "./recorder";
 import { RecorderBridge } from "./recorderBridge";
 import { SteamKeyboard } from "./steamKeyboard";
@@ -49,7 +50,7 @@ export function registerSteamBridge(): () => void {
         if (typeof reply?.brightness === "number") {
           display?.SetBrightness?.(Math.max(0, Math.min(100, reply.brightness)) / 100);
         }
-        keyboard.setClaimed(reply?.keyboard?.claimed === true);
+        keyboard.setClaimed(reply?.keyboard?.claimed === true && !bottomScreenLocked());
         keyboard.run(reply?.keyboard?.command ?? null);
         vela.update(reply?.vela);
         recording.update(reply?.recording);
