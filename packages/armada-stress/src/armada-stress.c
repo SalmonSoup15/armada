@@ -25,7 +25,7 @@
 enum { PASS = 0, MISMATCH = 1, UNAVAILABLE = 2, HUNG = 3 };
 
 #define LANES 256u
-#define GROUPS 4096u
+#define GROUPS 1024u
 #define INVOCATIONS (LANES * GROUPS)
 #define ROUNDS 768u
 #define INPUT_WORDS (1u << 22)
@@ -34,6 +34,9 @@ enum { PASS = 0, MISMATCH = 1, UNAVAILABLE = 2, HUNG = 3 };
 #define CHECKED_GROUPS 8u
 // One pass runs while the previous one is checked, so the GPU never idles.
 #define SLOTS 2u
+// The kernel resets the GPU when one submission runs for about a second, so a pass is split.
+#define CHUNK_GROUPS 64u
+#define CHUNKS (SEEDS * GROUPS / CHUNK_GROUPS)
 #define FENCE_TIMEOUT_NS 8000000000ull
 
 static double now_seconds(void)
@@ -177,7 +180,7 @@ struct gpu {
     VkShaderModule shader;
     VkPipeline pipeline;
     VkCommandPool commands;
-    VkCommandBuffer cmd[SLOTS];
+    VkCommandBuffer cmd[SLOTS][CHUNKS];
     VkFence fence[SLOTS];
     char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 };
@@ -397,7 +400,7 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
     VkCommandBufferAllocateInfo cmd_alloc = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = SLOTS,
+        .commandBufferCount = SLOTS * CHUNKS,
     };
     VkFenceCreateInfo fence_info = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
     if (vkCreateCommandPool(g->device, &pool_create, NULL, &g->commands) != VK_SUCCESS) {
@@ -405,7 +408,7 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
         return false;
     }
     cmd_alloc.commandPool = g->commands;
-    if (vkAllocateCommandBuffers(g->device, &cmd_alloc, g->cmd) != VK_SUCCESS ||
+    if (vkAllocateCommandBuffers(g->device, &cmd_alloc, &g->cmd[0][0]) != VK_SUCCESS ||
         vkCreateFence(g->device, &fence_info, NULL, &g->fence[0]) != VK_SUCCESS ||
         vkCreateFence(g->device, &fence_info, NULL, &g->fence[1]) != VK_SUCCESS) {
         snprintf(reason, reason_size, "could not create commands");
@@ -414,29 +417,34 @@ static bool gpu_open(struct gpu *g, char *reason, size_t reason_size)
 
     VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     for (uint32_t slot = 0; slot < SLOTS; slot++) {
-        VkCommandBuffer cmd = g->cmd[slot];
-        vkBeginCommandBuffer(cmd, &begin);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->pipeline);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &g->set[slot], 0, NULL);
-        for (uint32_t s = 0; s < SEEDS; s++) {
-            uint32_t params[4] = { seeds[s], ROUNDS, INPUT_WORDS - 1, s * INVOCATIONS };
+        for (uint32_t c = 0; c < CHUNKS; c++) {
+            VkCommandBuffer cmd = g->cmd[slot][c];
+            uint32_t params[4] = { seeds[c * CHUNK_GROUPS / GROUPS], ROUNDS, INPUT_WORDS - 1, c * CHUNK_GROUPS * LANES };
+            vkBeginCommandBuffer(cmd, &begin);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &g->set[slot], 0, NULL);
             vkCmdPushConstants(cmd, g->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), params);
-            vkCmdDispatch(cmd, GROUPS, 1, 1);
+            vkCmdDispatch(cmd, CHUNK_GROUPS, 1, 1);
+            vkEndCommandBuffer(cmd);
         }
-        vkEndCommandBuffer(cmd);
     }
     return true;
 }
 
 static int gpu_submit(struct gpu *g, uint32_t slot)
 {
-    VkSubmitInfo submit = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount = 1,
-        .pCommandBuffers = &g->cmd[slot],
-    };
     vkResetFences(g->device, 1, &g->fence[slot]);
-    return vkQueueSubmit(g->queue, 1, &submit, g->fence[slot]) == VK_SUCCESS ? PASS : HUNG;
+    // Separate calls, so the driver cannot merge them into one submission.
+    for (uint32_t c = 0; c < CHUNKS; c++) {
+        VkSubmitInfo submit = {
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            .commandBufferCount = 1,
+            .pCommandBuffers = &g->cmd[slot][c],
+        };
+        if (vkQueueSubmit(g->queue, 1, &submit, c == CHUNKS - 1 ? g->fence[slot] : VK_NULL_HANDLE) != VK_SUCCESS)
+            return HUNG;
+    }
+    return PASS;
 }
 
 static int gpu_wait(struct gpu *g, uint32_t slot)

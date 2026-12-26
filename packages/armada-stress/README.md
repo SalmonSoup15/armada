@@ -12,7 +12,9 @@ and checks every result:
 - Two GPU passes are queued at a time, so the GPU stays loaded while one is
   checked.
 - `SIGTERM` ends the run early and still reports the result so far.
-- A GPU submission that does not finish within 8 seconds counts as a hang.
+- A pass is sent as many short submissions. The kernel resets the GPU when a
+  single one runs for about a second, even at stock clocks.
+- A pass that does not finish within 8 seconds counts as a hang.
 
 ```
 armada-stress gpu|cpu|both --seconds N [--cpus LIST]
