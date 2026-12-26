@@ -358,6 +358,7 @@ QtObject {
         next.active = null;
         return next;
     }
+    function loadOverclock() {}
     function startOverclockTune() {
         const next = clearedOverclock();
         next.running = true;

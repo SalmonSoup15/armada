@@ -361,6 +361,22 @@ class TunerTest(unittest.TestCase):
         self.assertFalse(self.lock.exists())
         self.assertEqual(self.reloads, [1])
 
+    def test_a_warm_device_cools_down_instead_of_refusing(self):
+        self.device.set_temp(80)
+        chip = Chip(self.device, limit=1000)
+        tuner = self.tuner(chip)
+        self.assertEqual(tuner.check(), "")
+        waits = []
+
+        def cool(seconds):
+            if not chip.runs:
+                waits.append((tuner.state["message"], seconds))
+                self.device.set_temp(80 - 5 * len(waits))
+
+        tuner.sleep = cool
+        self.assertEqual(tuner.run()["status"], "passed")
+        self.assertEqual(waits, [("Letting the device cool down", 5)] * 3)
+
     def test_refuses_to_start(self):
         chip = Chip(self.device, limit=1000)
         (self.dir / "perf-state.json").write_text(json.dumps({"override": {"pid": os.getpid()}}))
@@ -373,9 +389,6 @@ class TunerTest(unittest.TestCase):
         (charger / "type").write_text("USB")
         (charger / "online").write_text("1")
         self.assertEqual(self.tuner(chip).check(), "")
-        self.device.set_temp(70)
-        self.assertIn("cool", self.tuner(chip).check())
-        self.device.set_temp(45)
         self.lock.parent.mkdir(parents=True, exist_ok=True)
         self.lock.write_text(f"{os.getpid()}\n")
         self.assertIn("already", self.tuner(chip).check())

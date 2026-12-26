@@ -48,6 +48,13 @@ Column {
         }
     }
 
+    Timer {
+        interval: 5000
+        repeat: true
+        running: tuning.visible && !tuning.running && !!tuning.oc.blocked
+        onTriggered: tuning.backend.loadOverclock()
+    }
+
     Card {
         width: parent.width
         visible: (tuning.oc.fallbackAt || 0) > 0

@@ -597,8 +597,6 @@ class Tuner:
             raise Refused("Close the game first.")
         if not self.power_ok():
             raise Refused(f"Plug in the charger or charge above {MIN_BATTERY}% first.")
-        if self.temperature() >= COOL_START_C:
-            raise Refused("The device is warm. Let it cool down first.")
         return gpu, freqs, stock
 
     def run(self):
@@ -622,6 +620,10 @@ class Tuner:
             self.pin_gpu(gpu, freqs, stock)
             set_level_cap(gpu, 0)
             set_gpu_trips(True, self.sys)
+            if self.temperature() > COOL_START_C:
+                self.save(message="Letting the device cool down")
+                self.cool_down(COOL_START_C)
+                self.save(message="Checking stock clocks")
             self.open_cpu()
             best = self.search(gpu, freqs, stock, steps, known)
             if best is None:
