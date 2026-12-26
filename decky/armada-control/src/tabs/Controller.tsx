@@ -4,7 +4,7 @@ import { PanelSection } from "../components/Section";
 import type { Dispatch, SetStateAction } from "react";
 import { getControllerConfig, setGyroEnabled as applyGyroEnabled, setGyroOrientation as applyGyroOrientation, setControllerType as applyControllerType, setRumbleStrength as applyRumbleStrength } from "../backend";
 import { openCalibration } from "../components/Calibration";
-import { ButtonRow, ReadOnlyRow, SectionDescription, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
+import { ButtonRow, ReadOnlyRow, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
 import { useDebouncedApply } from "../hooks/useDebouncedApply";
 import { getCurrentLocale, t, translateLabel } from "../i18n";
 import { createConfigMutation, markConfigFieldChange } from "../lib/configMutation";
@@ -61,7 +61,6 @@ export function Controller({ config, setConfig }: {
   return (
     <>
       <PanelSection title={t("controller.emulationTitle")}>
-        <SectionDescription>{t("controller.emulationDescription")}</SectionDescription>
         <SelectEdit
           label={t("settings.emulation")}
           value={config.controllerType || "deck-uhid"}

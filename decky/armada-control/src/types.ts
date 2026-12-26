@@ -200,7 +200,7 @@ export interface ProfilesConfig {
   power: PowerConfig;
   powerDefaults: PowerConfig;
   freqLimits: FreqLimits;
-  overclockOffered?: boolean;
+  overclockOffered: boolean;
 }
 
 export interface OverclockStep {

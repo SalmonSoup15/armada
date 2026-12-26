@@ -7,7 +7,7 @@ import { ConfigSection } from "../components/ConfigSection";
 import type { ConfigSectionState } from "../hooks/useConfigSection";
 import { hasDeviceConfig, hasExperimentalConfig } from "../lib/configSections";
 import { PanelCalibration } from "../components/PanelCalibration";
-import { SectionDescription, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
+import { SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
 import { useDebouncedApply } from "../hooks/useDebouncedApply";
 import { getCurrentLocale, t, translateLabel } from "../i18n";
 import { getLowPowerDownloadSettings, setLowPowerDownloadsEnabled, setLowPowerDownloadsOnBattery, subscribeLowPowerDownloadSettings } from "../lib/lowPowerDownloads";
@@ -90,7 +90,6 @@ export function System({ config, setConfig, deviceState }: {
       </>}
     </ConfigSection>
     {hasExperimentalConfig(config) && <PanelSection title={t("settings.sleepMode")}>
-      <SectionDescription>{t("settings.sleepDescription")}</SectionDescription>
       <SelectEdit
         bottomSeparator="none"
         value={config.sleepMode}

@@ -13,7 +13,7 @@ import {
 import { ConfigSection } from "../components/ConfigSection";
 import type { ConfigSectionState } from "../hooks/useConfigSection";
 import { hasExperimentalConfig } from "../lib/configSections";
-import { SectionDescription, SelectEdit, ToggleRow } from "../components/widgets";
+import { SelectEdit, ToggleRow } from "../components/widgets";
 import { t, translateLabel } from "../i18n";
 import { createConfigMutation } from "../lib/configMutation";
 import type { AboutConfig, Config } from "../types";
@@ -78,7 +78,6 @@ export function Settings({ config, setConfig, state, ssh }: {
       </PanelSection>
       {(config.desktopModes?.length || 0) > 1 ? (
         <PanelSection title={t("settings.desktopMode")}>
-          <SectionDescription>{t("settings.desktopDescription")}</SectionDescription>
           <SelectEdit
             bottomSeparator="none"
             value={config.desktopMode || "desktop"}

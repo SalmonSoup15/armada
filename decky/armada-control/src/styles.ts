@@ -15,9 +15,6 @@ const sectionStyles = classMap
         border-block-start: ${theme.separatorWidth} solid ${theme.separator};
         padding-block-start: ${theme.spaceLarge};
       }
-      .armada-control-tab-content .${classes.PanelSectionTitle}:has(+ .armada-section-description, + * .armada-section-description) {
-        padding-block-end: 0;
-      }
   `).join("");
 
 const descriptionStyles = classMap
@@ -145,9 +142,6 @@ export const styles = `
         text-align: end;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
-      }
-      .armada-control-tabs .armada-section-description.armada-supporting-text {
-        padding-block-start: 0;
       }
       .armada-control-tabs .armada-control-tab-content {
         padding-block-end: ${theme.spaceMedium};

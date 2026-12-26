@@ -74,6 +74,10 @@ export const tabIcons = {
       }
     />
   ),
+  // "gauge" icon from Lucide (https://lucide.dev), ISC License.
+  Performance: (
+    <Icon size={TAB_ICON_SIZE} path={<><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>} />
+  ),
   // "fan" icon from Lucide (https://lucide.dev), ISC License.
   Fans: (
     <Icon

@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import type { OverclockStep, OverclockTune } from "../types";
 import { showArmadaModal } from "./modalFocusView";
 import { ArmadaConfirmModal } from "./ArmadaModalRoot";
-import { ButtonRow, ReadOnlyRow, SectionDescription, SupportingText } from "./widgets";
+import { ButtonRow, ReadOnlyRow, SupportingText } from "./widgets";
 
 const stepColor: Record<OverclockStep["result"] | "stock", string> = {
   pass: "#59bf40",
@@ -98,11 +98,12 @@ export function OverclockTuning() {
   useEffect(() => {
     void act("get");
   }, [act]);
+  const blocked = !!tune?.blocked;
   useEffect(() => {
-    if (!tune?.running) return;
-    const timer = window.setInterval(() => { void overclockTune("get").then(setTune).catch(() => undefined); }, 2000);
+    if (!tune?.running && !blocked) return;
+    const timer = window.setInterval(() => { void overclockTune("get").then(setTune).catch(() => undefined); }, tune?.running ? 2000 : 5000);
     return () => window.clearInterval(timer);
-  }, [tune?.running]);
+  }, [tune?.running, blocked]);
 
   if (!tune?.offered) return null;
   const tuned = tune.result !== null || tune.gpu.some(step => step.result === "fail");
@@ -122,7 +123,6 @@ export function OverclockTuning() {
       <SupportingText>{t("overclock.fallback")}</SupportingText>
       <ButtonRow layout="below" onClick={() => { void act("dismiss"); }}>{t("overclock.dismiss")}</ButtonRow>
     </> : null}
-    <SectionDescription>{t("overclock.description")}</SectionDescription>
     <ReadOnlyRow label={headline(tune)} description={tune.running || tune.status !== "idle" ? tune.message : undefined} />
     {tune.running ? <div style={{ padding: "0 16px 8px" }}><ProgressBar nProgress={Math.round((tune.progress || 0) * 100)} /></div> : null}
     {gain ? <ReadOnlyRow label={t("overclock.gain")} description={gain} /> : null}

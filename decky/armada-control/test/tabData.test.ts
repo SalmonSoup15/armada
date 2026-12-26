@@ -1,6 +1,7 @@
 import * as configSaveQueue from "../src/lib/configSaveQueue.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { createHookFixture } from "./helpers/hookFixture.ts";
 import { loadModule } from "./helpers/loadModule.ts";
 import * as configMutation from "../src/lib/configMutation.ts";
@@ -9,7 +10,7 @@ import * as configSections from "../src/lib/configSections.ts";
 const seeds: Record<string, any> = {
   getDeviceConfig: { panelCalibrationSupported: false, chargingFanSupported: true, chargingFanPwm: 50 },
   getControllerConfig: { gyro: { supported: false, enabled: false }, rumble: { supported: false, strength: 100 }, controllerType: "deck-uhid", controllerTypes: [], calibratedAt: null, hasCalibration: false },
-  getProfilesConfig: { power: {}, powerDefaults: {}, freqLimits: {} },
+  getProfilesConfig: { power: {}, powerDefaults: {}, freqLimits: {}, overclockOffered: false },
   getExperimentalConfig: Object.fromEntries(configSections.experimentalConfigFields.map((field) => [field, false])),
   getAboutConfig: { osVersion: "OS", ablVersion: "ABL", sshEnabled: false },
   getRgb: { enabled: false }, getFansState: { fanCurves: {}, profiles: {} },
@@ -163,4 +164,13 @@ test("an open game picker refreshes when another title appears", async () => {
   await app.settle();
   assert.equal(app.state.library.value[0].appid, "1");
   app.unmount();
+});
+
+test("each settings page keeps every value the backend sends for it", () => {
+  const python = readFileSync(new URL("../py_modules/armada_control/config.py", import.meta.url), "utf8");
+  const body = python.split("def build_profiles_config")[1].split("\ndef ")[0].split("return {")[1];
+  const sent = [...body.matchAll(/^ {8}"(\w+)":/gm)].map((match) => match[1]).sort();
+  const source = readFileSync(new URL("../src/lib/configSections.ts", import.meta.url), "utf8");
+  const kept = [...source.match(/profilesConfigFields = \[(.*)\]/)![1].matchAll(/"(\w+)"/g)].map((match) => match[1]).sort();
+  assert.deepEqual(kept, sent);
 });

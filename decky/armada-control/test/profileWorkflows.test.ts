@@ -79,7 +79,7 @@ function setup() {
       if (id === "../lib/configMutation") return load("lib/configMutation.ts");
       if (id === "../hooks/useCurrentTemp") return { useCurrentTemp: () => 55 };
       if (id === "./FanCurveGraph") return { FanCurveGraph: "FanCurveGraph" };
-      if (id.endsWith("/widgets")) return Object.fromEntries(["ButtonRow", "SectionDescription", "FormattedSliderField", "SliderEdit", "TextEdit", "SupportingText"].map((name) => [name, name]));
+      if (id.endsWith("/widgets")) return Object.fromEntries(["ButtonRow", "FormattedSliderField", "SliderEdit", "TextEdit", "SupportingText"].map((name) => [name, name]));
       if (id.endsWith("/Section")) return { PanelSection: "PanelSection" };
       if (id.endsWith("/LoadingState")) return { LoadingState: "LoadingState" };
       if (id.endsWith("/modalFocusView")) return { showArmadaModal: (modal: Element) => modals.push(modal) };

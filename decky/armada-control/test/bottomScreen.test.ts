@@ -19,7 +19,7 @@ function setup(config: any = {}) {
       setDashboardPreference: async (...args: any[]) => { calls.push(["preference", ...args]); if (args[0] === "clock24") throw new Error("no"); },
       setBottomScreenButtons: async (mapping: any) => { calls.push(["buttons", { ...mapping }]); return Object.keys(mapping).length ? mapping : { topLeft: "Select", bottomRight: "QuickAccess" }; },
     },
-    "../components/widgets": { ButtonRow: "Button", SectionDescription: "Description", SelectEdit: "Select", SliderEdit: "Slider", ToggleRow: "Toggle" },
+    "../components/widgets": { ButtonRow: "Button", SelectEdit: "Select", SliderEdit: "Slider", ToggleRow: "Toggle" },
     "../hooks/useBackendState": { useBackendState: () => ({ value: options, error: "", refresh: async () => { calls.push(["refresh"]); },
       setValue: (next: any) => { options = typeof next === "function" ? next(options) : next; } }) },
     "../hooks/useDebouncedApply": { useDebouncedApply: () => () => {} },

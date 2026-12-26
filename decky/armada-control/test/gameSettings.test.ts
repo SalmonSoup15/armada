@@ -199,7 +199,7 @@ function setup(overrides: Record<string, any> = {}, loadTab = false, startOnList
       return entry;
     } };
     if (id === "../components/widgets") return {
-      ...Object.fromEntries(["ButtonRow", "ControlRow", "LabelWithBadge", "NoticeSection", "SectionDescription", "SearchEdit", "SelectEdit", "SliderEdit", "SupportingText", "TextEdit", "ToggleRow"].map((name) => [name, name])),
+      ...Object.fromEntries(["ButtonRow", "ControlRow", "LabelWithBadge", "NoticeSection", "SearchEdit", "SelectEdit", "SliderEdit", "SupportingText", "TextEdit", "ToggleRow"].map((name) => [name, name])),
       Subsection: ({ title, children }: any) => element("Fragment", { children: [
         element("div", { className: "armada-subheader", role: "heading", "aria-level": 3, children: title }), children,
       ] }),

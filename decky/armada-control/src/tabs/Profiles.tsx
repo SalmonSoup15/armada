@@ -7,7 +7,7 @@ import { CreateCurveModal } from "../components/CreateCurveModal";
 import { FanCurveEditorModal } from "../components/FanCurveEditorModal";
 import { LoadingState } from "../components/LoadingState";
 import { OverclockTuning } from "../components/OverclockTuning";
-import { ButtonRow, SectionDescription } from "../components/widgets";
+import { ButtonRow } from "../components/widgets";
 import type { BackendState } from "../hooks/useBackendState";
 import { t, translateLabel } from "../i18n";
 import { titleCase } from "../lib/util";
@@ -56,14 +56,12 @@ export function Profiles({ config, setConfig, state }: {
 
   return <div>
     <PanelSection title={t("profiles.performance")}>
-      <SectionDescription>{t("profiles.performanceDescription")}</SectionDescription>
       {profiles.map(([id, profile], index) => <ButtonRow key={id} bottomSeparator={index === profiles.length - 1 ? "none" : "standard"} layout="below" edit onClick={() => editPower(id)}>
         {translateLabel(profile.label || titleCase(id))}
       </ButtonRow>)}
     </PanelSection>
     {config.overclockOffered ? <OverclockTuning /> : null}
     <PanelSection title={t("profiles.fans")}>
-      <SectionDescription>{t("profiles.fansDescription")}</SectionDescription>
       {error ? <>
         <Field label={t("profiles.loadingError")} description={error} bottomSeparator="none" />
         <ButtonRow layout="below" onClick={() => { void refresh(); }}>{t("common.retry")}</ButtonRow>

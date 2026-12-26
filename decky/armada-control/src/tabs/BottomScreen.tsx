@@ -13,7 +13,7 @@ import {
   setBottomShell as applyBottomShell,
   setDashboardPreference,
 } from "../backend";
-import { ButtonRow, SectionDescription, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
+import { ButtonRow, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
 import { useBackendState } from "../hooks/useBackendState";
 import { useDebouncedApply } from "../hooks/useDebouncedApply";
 import { t, translateLabel, type TranslationKey } from "../i18n";
@@ -138,7 +138,6 @@ export function BottomScreen({ config, setConfig }: {
   if (!config.bottomScreenSupported) return null;
   return <>
     <PanelSection title={t("settings.dualScreenTitle")}>
-      <SectionDescription>{t("settings.dualScreenDescription")}</SectionDescription>
       <ToggleRow
         bottomSeparator="standard"
         label={t("settings.bottomScreen")}

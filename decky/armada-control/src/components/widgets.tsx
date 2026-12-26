@@ -27,10 +27,6 @@ export function SupportingText({ children, className = "", focusable = false, co
   return <Field className={["armada-supporting-text", className].filter(Boolean).join(" ")} description={children} bottomSeparator="none" padding={compact ? "compact" : undefined} focusable={focusable} highlightOnFocus={focusable} />;
 }
 
-export function SectionDescription({ children }: { children: ReactNode }) {
-  return <SupportingText className="armada-section-description">{children}</SupportingText>;
-}
-
 export function Subsection({ title, children }: { title: ReactNode; children: ReactNode }) {
   return <><div className="armada-subheader" role="heading" aria-level={3}>{title}</div>{children}</>;
 }

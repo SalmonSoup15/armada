@@ -5,7 +5,7 @@ import { PanelSection } from "../components/Section";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
 import { getCompatMappedAppids, reapplyPerf, restartGameMode, saveCompatApplied } from "../backend";
-import { ButtonRow, LabelWithBadge, NoticeSection, SearchEdit, SearchInput, SectionDescription, SelectEdit, SliderEdit, Subsection, SupportingText, TextEdit, ToggleRow } from "../components/widgets";
+import { ButtonRow, LabelWithBadge, NoticeSection, SearchEdit, SearchInput, SelectEdit, SliderEdit, Subsection, SupportingText, TextEdit, ToggleRow } from "../components/widgets";
 import { ArmadaConfirmModal, ArmadaDialogBody, ArmadaDialogFooter, ArmadaDialogHeader, ArmadaModalRoot } from "../components/ArmadaModalRoot";
 import { GameMaintenanceButton } from "../components/GameMaintenance";
 import { useModalView } from "../components/useModalView";
@@ -518,7 +518,6 @@ export function GameSettingsContent({ config, setConfig, saveTweaksNow, initial,
           onOpen={openFromList}
         />}
         <PanelSection title={t("gameSettings.defaults")}>
-          <SectionDescription>{t("gameSettings.defaultsDescription")}</SectionDescription>
           <div data-game-target="default">
             <ButtonRow layout="below" bottomSeparator="none" onClick={openDefault}>{t("gameSettings.editDefaults")}</ButtonRow>
           </div>

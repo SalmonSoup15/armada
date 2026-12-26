@@ -5,7 +5,7 @@ import { tabIcons } from "./icons";
 import { registerSettingsPages } from "./lib/settingsPages";
 
 const PAGES: [PageId, TranslationKey, keyof typeof tabIcons][] = [
-  ["Profiles", "steamSettings.performance", "Power"],
+  ["Profiles", "steamSettings.performance", "Performance"],
   ["Compatibility", "navigation.games", "Compatibility"],
   ["Controller", "steamSettings.controls", "Controller"],
   ["RGB", "steamSettings.lighting", "RGB"],

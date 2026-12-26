@@ -1,7 +1,7 @@
 import type { Config } from "../types";
 
 export const initialConfigFields = ["tweaks", "tweaksDefaults", "fexProfiles", "turnipDrivers", "launchPlugins", "envPresets", "perf", "cpuDeviceClass", "rgbSupported", "hdrSupported", "autoHdrSupported", "protonDefaults"] as const;
-export const profilesConfigFields = ["power", "powerDefaults", "freqLimits"] as const;
+export const profilesConfigFields = ["power", "powerDefaults", "freqLimits", "overclockOffered"] as const;
 export const controllerConfigFields = ["gyro", "rumble", "controllerType", "controllerTypes", "calibratedAt", "hasCalibration"] as const;
 export const deviceConfigFields = ["panelCalibrationSupported", "chargingFanSupported", "chargingFanPwm"] as const;
 export const experimentalConfigFields = [

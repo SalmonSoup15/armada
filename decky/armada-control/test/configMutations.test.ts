@@ -102,7 +102,7 @@ function loadController(orientations: string[] = [], rumbleStrengths: number[] =
     "@decky/api": {}, "@decky/ui": { PanelSection: "Section" },
     react: { useState: () => [false, () => {}], useRef: (current: any) => ({ current }) },
     "../backend": { setGyroOrientation: async (value: string) => { orientations.push(value); return value; } }, "../components/Calibration": {},
-    "../components/widgets": { ButtonRow: "Button", ReadOnlyRow: "ReadOnly", SelectEdit: "Select", SliderEdit: "Slider", ToggleRow: "Toggle", SectionDescription: "Description" },
+    "../components/widgets": { ButtonRow: "Button", ReadOnlyRow: "ReadOnly", SelectEdit: "Select", SliderEdit: "Slider", ToggleRow: "Toggle" },
     "../hooks/useDebouncedApply": { useDebouncedApply: () => (value: number) => { rumbleStrengths.push(value); } },
     "../i18n": { t: (key: string) => key, translateLabel: (text: string) => text, getCurrentLocale: () => "en" },
     "../lib/configMutation": { createConfigMutation, markConfigFieldChange },
