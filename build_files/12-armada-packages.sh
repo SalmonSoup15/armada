@@ -17,6 +17,14 @@ mkdir -p /usr/share/armada/waydroid
 cp -a /packages/mesa-android/waydroid/vendor /usr/share/armada/waydroid/
 
 
+# FEX with Easy Anti-Cheat fixes, swapped into Steam's FEX tool on request (armada-eac)
+install -d /usr/lib/armada/fex-eac
+tar -xzf /packages/fex-eac/fex-eac.tar.gz -C /usr/lib/armada/fex-eac --no-same-owner
+test -x /usr/lib/armada/fex-eac/usr/bin/FEX
+
+# Load test used by overclock tuning (armada-overclock-tune)
+install -Dpm 0755 /packages/armada-stress/armada-stress /usr/libexec/armada/armada-stress
+
 # Mesa squashfs file for fex-emu
 install -Dm0644 /packages/mesa-x86/ArmadaMesa.sqsh "/usr/share/fex-emu/RootFS/ArmadaMesa.sqsh"
 
@@ -55,9 +63,10 @@ pkgs=(
     /packages/kwin/kwin-[0-9]*.rpm
     /packages/kwin/kwin-common-[0-9]*.rpm
     /packages/kwin/kwin-libs-[0-9]*.rpm
+    /packages/wheekboard/wheekboard-[0-9]*.aarch64.rpm
 
     # PowerDevil's KWin backend treats 0 as safe; reserve 5% for internal panels.
-    /packages/powerdevil/powerdevil-*.fc44.armada.*.rpm
+    /packages/powerdevil/powerdevil-*.fc45.armada.*.rpm
 
     # scx_cosmos/scx_lavd for the Armada Control scheduler setting; without the
     # binaries armada-powerd reports the scheduler choice as unavailable.
@@ -70,10 +79,10 @@ pkgs=(
     /packages/umtp-responder/umtp-responder-*.rpm
 
     # Patched Turnip includes the Mesa #14656 VM_BIND fix.
-    /packages/mesa/mesa-*.fc44.armada.*.rpm
+    /packages/mesa/mesa-*.fc45.armada.*.rpm
 
     # Patched mangohud: Adreno GPU load/clock/temp for mainline drm/msm (msm_dpu).
-    /packages/mangohud/mangohud-*.fc44.armada.*.rpm
+    /packages/mangohud/mangohud-*.fc45.armada.*.rpm
 
     # Patched InputPlumber: dpad signed-axis fix
     /packages/inputplumber/inputplumber-*.rpm

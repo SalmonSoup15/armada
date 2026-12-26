@@ -1,5 +1,6 @@
 import asyncio
 
+from armada_control import bottom_screen
 from armada_control.calibration import (
     begin_session,
     controller_state,
@@ -24,6 +25,7 @@ from armada_control.steam import (
     clear_fex_cache,
     clear_shader_cache,
     compat_mapped_appids,
+    compat_mappings,
     delete_game_prefix,
     game_maintenance,
 )
@@ -37,8 +39,11 @@ from armada_control.system import (
     set_panel,
     step_panel,
     restart_game_mode,
+    overclock_tune,
     set_bottom_screen_brightness,
+    set_bottom_screen_brightness_sync,
     set_bottom_screen_enabled,
+    set_bottom_shell,
     set_companion_locked,
     get_sleep_logs_enabled,
     get_sleep_logs_status,
@@ -46,11 +51,15 @@ from armada_control.system import (
     set_desktop_mode,
     set_gyro_enabled,
     set_gyro_orientation,
+    set_rumble_strength,
     set_sleep_mode,
     set_sleep_logs_enabled,
     set_ssh_enabled,
     set_swipe_gestures_enabled,
 )
+from armada_control.steam_bridge import exchange as exchange_steam_state
+from armada_control.steam_bridge import recording_state as write_recording_state
+from armada_control.steam_bridge import vela_state as write_vela_state
 from armada_control.tweaks import load_compat_applied, patch_tweaks, save_compat_applied, save_tweaks
 from armada_control.fan_curves import get_state as get_fans_state, save_all as save_fan_curves, save_charging_pwm
 from armada_control.fan_sensors import get_current_temp
@@ -81,6 +90,9 @@ class Plugin:
 
     async def get_compat_mapped_appids(self, tool):
         return await asyncio.to_thread(compat_mapped_appids, tool)
+
+    async def get_compat_mappings(self):
+        return await asyncio.to_thread(compat_mappings, True)
 
     async def get_game_maintenance(self, appid):
         return await asyncio.to_thread(game_maintenance, appid)
@@ -127,6 +139,9 @@ class Plugin:
     async def set_gyro_orientation(self, orientation):
         return await asyncio.to_thread(set_gyro_orientation, orientation)
 
+    async def set_rumble_strength(self, strength):
+        return await asyncio.to_thread(set_rumble_strength, strength)
+
     async def set_mtp_enabled(self, enabled):
         return await asyncio.to_thread(set_mtp_enabled, enabled)
 
@@ -154,6 +169,30 @@ class Plugin:
     async def set_bottom_screen_brightness(self, brightness):
         return await asyncio.to_thread(set_bottom_screen_brightness, brightness)
 
+    async def set_bottom_shell(self, shell):
+        return await asyncio.to_thread(set_bottom_shell, shell)
+
+    async def get_bottom_screen_options(self):
+        return await asyncio.to_thread(bottom_screen.options)
+
+    async def set_dashboard_preference(self, key, value):
+        return await asyncio.to_thread(bottom_screen.set_preference, key, value)
+
+    async def set_bottom_screen_buttons(self, mapping):
+        return await asyncio.to_thread(bottom_screen.set_buttons, mapping)
+
+    async def steam_bridge(self, brightness, keyboard, vela):
+        return await asyncio.to_thread(exchange_steam_state, brightness, keyboard, vela)
+
+    async def recording_state(self, state):
+        return await asyncio.to_thread(write_recording_state, state)
+
+    async def vela_state(self, state):
+        return await asyncio.to_thread(write_vela_state, state)
+
+    async def set_bottom_screen_brightness_sync(self, enabled):
+        return await asyncio.to_thread(set_bottom_screen_brightness_sync, enabled)
+
     async def set_companion_locked(self, locked):
         return await asyncio.to_thread(set_companion_locked, locked)
 
@@ -180,6 +219,9 @@ class Plugin:
 
     async def restart_game_mode(self):
         return await asyncio.to_thread(restart_game_mode)
+
+    async def overclock_tune(self, action):
+        return await asyncio.to_thread(overclock_tune, action)
 
     async def set_controller_type(self, value):
         return await asyncio.to_thread(set_controller_type, value)

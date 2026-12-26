@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+# Runs the bottom-screen app chosen in Armada Control (/etc/armada/bottom-shell).
+
+shell=$(cat "${ARMADA_BOTTOM_SHELL_FILE:-/etc/armada/bottom-shell}" 2>/dev/null || true)
+dashboard=${ARMADA_DASHBOARD:-/usr/bin/armada-dashboard}
+plasma=${ARMADA_PLASMA_SESSION:-/usr/libexec/armada/armada-plasma-session}
+
+if [[ "$shell" == plasma || ! -x "$dashboard" ]]; then
+    exec "$plasma" bottom
+fi
+
+# Game Mode's environment carries Steam's preloads and toolkit settings.
+keep=(HOME USER LOGNAME SHELL LANG LANGUAGE TZ PATH XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY)
+args=()
+for name in "${keep[@]}"; do
+    [[ -n "${!name:-}" ]] && args+=("$name=${!name}")
+done
+for name in $(compgen -e); do
+    [[ "$name" == LC_* ]] && args+=("$name=${!name}")
+done
+exec /usr/bin/env -i "${args[@]}" \
+    QT_QPA_PLATFORM="wayland;xcb" \
+    QT_WAYLAND_DISABLE_WINDOWDECORATION=1 \
+    "$dashboard" --fullscreen

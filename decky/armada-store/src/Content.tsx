@@ -1,17 +1,21 @@
 import { FileSelectionType, openFilePicker } from "@decky/api";
-import { Button, ButtonItem, Focusable, GamepadButton, PanelSection, PanelSectionRow, TextField } from "@decky/ui";
+import { Button, ButtonItem, Focusable, PanelSection, PanelSectionRow, TextField } from "@decky/ui";
 import { useState } from "react";
 import * as backend from "./armada-apps/backend";
-import { addIcon, searchIcon } from "./armada-apps/icons";
+import { addIcon, gamepadIcon, searchIcon } from "./armada-apps/icons";
+import { forgetMenuFocus, type PageFocus } from "./armada-apps/lib/focus";
 import { addToSteam } from "./armada-apps/lib/shortcuts";
-import { AppRows, SectionMenu, SectionScreen, UpdatesScreen, categoryTitle } from "./armada-apps/sections";
+import { AppRows, BackScope, SectionMenu, SectionScreen, UpdatesScreen, categoryTitle } from "./armada-apps/sections";
 import { styles } from "./armada-apps/styles";
 import type { CatalogApp } from "./armada-apps/types";
 import { t } from "./armada-apps/i18n";
 import { UPDATES_VIEW, useAppManager } from "./armada-apps/useAppManager";
 import { AndroidPages } from "./lib/android";
+import { EpicScreen } from "./Epic";
 
 let androidText = "";
+// Module scope: the panel remounts whenever focus leaves it.
+let epicOpen = false;
 let androidScreen: "home" | "category" | "search" = "home";
 const androidFeeds = [
   { data: "APPLICATION", label: "android.popular" },
@@ -22,12 +26,21 @@ const androidFeeds = [
   { data: "added", label: "android.installedApps" },
 ] as const;
 const androidCache = new Map<string, AndroidPages>();
+// Android pages change inside one view: entering one focuses its first
+// control, and going back focuses what opened it.
+let androidFocus: PageFocus | null = null;
+let androidOpener: string | null = null;
 let androidSearch = { query: "", category: "APPLICATION", pager: new AndroidPages(), loaded: false, busy: false, message: "" };
 
 export function Content() {
   const manager = useAppManager("Armada Store");
   const { locale, fontClass, catalog, status, message, view, setView, run, toast, refreshCatalog } = manager;
   const [searchText, setSearchText] = useState(androidText);
+  const [epic, setEpicState] = useState(epicOpen);
+  const setEpic = (open: boolean) => {
+    epicOpen = open;
+    setEpicState(open);
+  };
   const [, redrawAndroid] = useState(0);
 
   // Steam's own "Add a Non-Steam Game" browse button does nothing on the ARM
@@ -48,6 +61,9 @@ export function Content() {
   const searchAndroid = async (next = false, category = "") => {
     if (androidSearch.busy || (!next && !category && !searchText.trim())) return;
     if (!next) {
+      if (androidScreen === "home") androidOpener = category || "search";
+      if (category) androidFocus = { target: null };
+      forgetMenuFocus();
       androidScreen = category ? "category" : "search";
       if (category) {
         androidText = "";
@@ -97,9 +113,20 @@ export function Content() {
     }
   };
 
+  const setAndroidText = (text: string) => {
+    androidText = text;
+    setSearchText(text);
+    if (!text.trim() && androidScreen === "search") {
+      androidScreen = "home";
+      redrawAndroid((value) => value + 1);
+    }
+  };
+
   const androidBack = () => {
     if (androidScreen === "home") setView(null);
     else {
+      androidFocus = { target: androidOpener };
+      forgetMenuFocus();
       androidScreen = "home";
       androidText = "";
       setSearchText("");
@@ -140,6 +167,15 @@ export function Content() {
     );
   }
 
+  if (epic) {
+    return (
+      <div className={fontClass} lang={locale}>
+        <style>{styles}</style>
+        <EpicScreen manager={manager} onBack={() => setEpic(false)} />
+      </div>
+    );
+  }
+
   const section = catalog.categories.find((entry) => entry.id === view);
   if (section && section.id !== "android") {
     return (
@@ -163,28 +199,30 @@ export function Content() {
     return (
       <div className={fontClass} lang={locale}>
         <style>{styles}</style>
-        <Focusable onButtonDown={(event) => {
-          if (event.detail.button === GamepadButton.BUMPER_LEFT) {
-            event.stopPropagation();
-            if (!event.detail.is_repeat) androidBack();
-          }
-        }} actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: t("common.back") }}>
+        <BackScope onBack={androidBack} focusKey={`${androidScreen}:${androidSearch.category}`} takeFocus={() => {
+          const pending = androidFocus ?? manager.takePageFocus();
+          androidFocus = null;
+          return pending;
+        }}>
           <PanelSection>
             <PanelSectionRow><ButtonItem layout="below" onClick={androidBack}>{t("common.back")}</ButtonItem></PanelSectionRow>
           </PanelSection>
           <PanelSection title={androidTitle}>
               <PanelSectionRow>
-                <div className="armada-store-search">
+                <Focusable className="armada-store-search" noFocusRing data-focus-id="search"
+                  onSecondaryActionDescription={searchText ? t("android.clearSearch") : undefined}
+                  onSecondaryButton={searchText ? (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setAndroidText("");
+                  } : undefined}>
                   <span aria-hidden="true">{searchIcon}</span>
-                  <TextField {...{ placeholder: t("android.searchPlaceholder") }}
+                  <TextField {...{ placeholder: t("android.searchPlaceholder") }} bShowClearAction
                     aria-label={androidScreen === "category" ? t("android.filterList") : t("android.searchApps")}
-                    value={searchText} onChange={(event) => {
-                      androidText = event.target.value;
-                      setSearchText(androidText);
-                    }} onKeyDown={(event) => {
+                    value={searchText} onChange={(event) => setAndroidText(event.target.value)} onKeyDown={(event) => {
                       if (event.key === "Enter" && androidScreen !== "category") searchAndroid(false);
                     }} />
-                </div>
+                </Focusable>
               </PanelSectionRow>
               {androidScreen === "home" ? <PanelSectionRow>
                 <ButtonItem layout="below" disabled={androidSearch.busy}
@@ -208,11 +246,11 @@ export function Content() {
           {androidScreen === "home" && <PanelSection title={t("android.categories")}>
             <PanelSectionRow><div style={{ opacity: 0.65 }}>{t("android.browseByCategory")}</div></PanelSectionRow>
             {androidFeeds.map((feed) => <PanelSectionRow key={feed.data}>
-              <ButtonItem layout="below" disabled={androidSearch.busy}
-                onClick={() => searchAndroid(false, feed.data)}>{t(feed.label)}</ButtonItem>
+              <div data-focus-id={feed.data}><ButtonItem layout="below" disabled={androidSearch.busy}
+                onClick={() => searchAndroid(false, feed.data)}>{t(feed.label)}</ButtonItem></div>
             </PanelSectionRow>)}
           </PanelSection>}
-        </Focusable>
+        </BackScope>
       </div>
     );
   }
@@ -221,6 +259,16 @@ export function Content() {
     <div className={fontClass} lang={locale}>
       <style>{styles}</style>
       <SectionMenu manager={manager} title="Armada Store">
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setEpic(true)}>
+            <div className="armada-store-row">
+              {gamepadIcon}
+              <div className="armada-store-row-text">
+                <div className="armada-store-row-name">{t("epic.title")}</div>
+              </div>
+            </div>
+          </ButtonItem>
+        </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={addNonSteamGame}>
             <div className="armada-store-row">

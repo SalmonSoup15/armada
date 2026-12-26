@@ -1,10 +1,11 @@
 import { toaster } from "@decky/api";
 import { useRef, useState } from "react";
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import type { Dispatch, SetStateAction } from "react";
-import { getControllerConfig, setGyroEnabled as applyGyroEnabled, setGyroOrientation as applyGyroOrientation, setControllerType as applyControllerType } from "../backend";
+import { getControllerConfig, setGyroEnabled as applyGyroEnabled, setGyroOrientation as applyGyroOrientation, setControllerType as applyControllerType, setRumbleStrength as applyRumbleStrength } from "../backend";
 import { openCalibration } from "../components/Calibration";
-import { ButtonRow, ReadOnlyRow, SectionDescription, SelectEdit, ToggleRow } from "../components/widgets";
+import { ButtonRow, ReadOnlyRow, SelectEdit, SliderEdit, ToggleRow } from "../components/widgets";
+import { useDebouncedApply } from "../hooks/useDebouncedApply";
 import { getCurrentLocale, t, translateLabel } from "../i18n";
 import { createConfigMutation, markConfigFieldChange } from "../lib/configMutation";
 import type { Config, ControllerConfig, GyroOrientation } from "../types";
@@ -35,6 +36,18 @@ export function Controller({ config, setConfig }: {
   const setGyroEnabled = (enabled: boolean) => updateGyro({ ...config.gyro, enabled }, saveGyro);
   const setGyroOrientation = (orientation: GyroOrientation) => updateGyro({ ...config.gyro, orientation }, saveGyroOrientation);
   const setControllerType = (value: string) => saveControllerType(config, setConfig, value);
+  const percent = new Intl.NumberFormat(getCurrentLocale(), { style: "percent" });
+  const updateRumbleStrength = useDebouncedApply(
+    async () => (await getControllerConfig()).rumble.strength,
+    (strength) => setConfig((current) => current?.rumble ? { ...current, rumble: { ...current.rumble, strength } } : current),
+    applyRumbleStrength,
+    t("settings.rumbleError"),
+    300,
+  );
+  const setRumbleStrength = (strength: number) => {
+    markConfigFieldChange(setConfig, "rumble");
+    updateRumbleStrength(strength);
+  };
   const calibratedAt = config.calibratedAt ? new Date(config.calibratedAt) : null;
   const calibratedDate = calibratedAt && Number.isFinite(calibratedAt.getTime())
     ? new Intl.DateTimeFormat(getCurrentLocale(), { dateStyle: "medium" }).format(calibratedAt)
@@ -48,7 +61,6 @@ export function Controller({ config, setConfig }: {
   return (
     <>
       <PanelSection title={t("controller.emulationTitle")}>
-        <SectionDescription>{t("controller.emulationDescription")}</SectionDescription>
         <SelectEdit
           label={t("settings.emulation")}
           value={config.controllerType || "deck-uhid"}
@@ -73,6 +85,16 @@ export function Controller({ config, setConfig }: {
           disabled={gyroSaving}
           onChange={setGyroOrientation}
         /> : null}
+      </PanelSection> : null}
+      {config.rumble.supported ? <PanelSection title={t("controller.rumbleTitle")}>
+        <SliderEdit
+          bottomSeparator="none"
+          label={t("settings.rumbleStrength")}
+          value={config.rumble.strength}
+          renderValue={(value) => value === 0 ? t("settings.rumbleOff") : percent.format(value / 100)}
+          min={0} max={100} step={5}
+          onChange={setRumbleStrength}
+        />
       </PanelSection> : null}
     </>
   );

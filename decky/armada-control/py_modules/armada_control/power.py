@@ -9,6 +9,9 @@ from .fan_curves import _parse_fan_curves, normalize_curve_reference, validate_c
 from .power_config import FACTORY_POWER_CONFIG, POWER_CONFIG, POWER_CONFIG_LOCK, render_config
 
 PROFILES = ("eco", "balanced", "performance")
+# Read when the file has it; build_profiles_config shows it only where offered.
+OVERCLOCK = "overclock"
+ALL_PROFILES = (*PROFILES, OVERCLOCK)
 
 
 def default_label(name):
@@ -89,8 +92,10 @@ def parsed_power(parser):
         "fan": {},
         "underclocks": {},
     }
-    for name in PROFILES:
+    for name in ALL_PROFILES:
         section = f"profile.{name}"
+        if name == OVERCLOCK and not parser.has_section(section):
+            continue
         if not parser.has_section(section):
             raise ValueError(f"missing config section [{section}]")
         data["profiles"][name] = {
@@ -105,6 +110,10 @@ def parsed_power(parser):
             "fan_curve": normalize_curve_reference(parser.get(section, "fan_curve")),
             **parse_policy_caps(parser, section),
         }
+        if name == OVERCLOCK:
+            data["profiles"][name]["gpu_overclock_steps"] = max(
+                0, parser.getint(section, "gpu_overclock_steps", fallback=0))
+            data["profiles"][name]["cpu_boost"] = parser.getboolean(section, "cpu_boost", fallback=False)
     for section in parser.sections():
         if not section.startswith("underclock."):
             continue
@@ -150,7 +159,12 @@ def derived_limits(profile, limits, device_class, underclocks):
     gpu_min_mhz = None
     if gpu_hz:
         stock_hz = limits["gpuStockHz"]
-        gpu_mhz = at_most(gpu_hz, int(stock_hz * ratio(profile["gpu_max"]))) // 1_000_000
+        above = [hz for hz in gpu_hz if hz > stock_hz]
+        steps = int(profile.get("gpu_overclock_steps") or 0)
+        if steps and above:
+            gpu_mhz = above[min(steps, len(above)) - 1] // 1_000_000
+        else:
+            gpu_mhz = at_most(gpu_hz, int(stock_hz * ratio(profile["gpu_max"]))) // 1_000_000
         gpu_min_mhz = min(at_most(gpu_hz, int(stock_hz * ratio(profile["gpu_min"]))) // 1_000_000, gpu_mhz)
     derived = {"gpu_max_mhz": gpu_mhz, "gpu_min_mhz": gpu_min_mhz}
     table = underclock_caps(profile, device_class, underclocks)
@@ -214,7 +228,7 @@ def render_power(data, factory, limits, device_class):
     preset_class = device_class in underclocks
     cpu_keys = policy_keys(limits)
     limit_keys = (*(mhz_key for mhz_key, _ in LIMIT_KEYS), *cpu_keys)
-    for name in PROFILES:
+    for name in (name for name in ALL_PROFILES if name in data["profiles"] and name in factory["profiles"]):
         section = f"profile.{name}"
         profile = data["profiles"][name]
         overrides = profile_overrides(profile, limits)
@@ -269,7 +283,7 @@ def render_power(data, factory, limits, device_class):
         for key in shadowed:
             set_or_clear(parser, section, key, "", False)
 
-    for section in ("general", *(f"profile.{name}" for name in PROFILES)):
+    for section in ("general", *(f"profile.{name}" for name in ALL_PROFILES)):
         if parser.has_section(section) and not parser.options(section):
             parser.remove_section(section)
 
@@ -306,10 +320,27 @@ def save_power_config(data):
         call("write_config", name="power", text=rendered)
 
 
+def overclock_offered(env, limits, sysfs=None):
+    """The Overclocked profile is offered where the device opts in and has clocks above stock."""
+    from pathlib import Path
+    if str(env.get("ARMADA_OVERCLOCK", "")).strip() != "1":
+        return False
+    if any(hz > limits["gpuStockHz"] for hz in limits["gpuHz"]):
+        return True
+    cpufreq = Path(sysfs or "/sys") / "devices/system/cpu/cpufreq"
+    try:
+        return (cpufreq / "boost").exists() and any(
+            (policy / "scaling_boost_frequencies").read_text().split() for policy in cpufreq.glob("policy*"))
+    except OSError:
+        return False
+
+
 def save_power_profile(profile_id, profile):
-    if not isinstance(profile_id, str) or profile_id not in PROFILES or not isinstance(profile, dict):
+    if not isinstance(profile_id, str) or profile_id not in ALL_PROFILES or not isinstance(profile, dict):
         raise ValueError("invalid power profile")
     with POWER_CONFIG_LOCK:
         data = parse_power()
+        if profile_id not in data["profiles"]:
+            raise ValueError("invalid power profile")
         data["profiles"][profile_id].update(profile)
         save_power_config(data)

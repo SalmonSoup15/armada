@@ -207,14 +207,6 @@ RUN ./build.sh && /src/scrub-scratch.sh
 FROM scratch AS out-powerdevil
 COPY --from=pkg-powerdevil /work/out/ /rpms/
 
-FROM builder-base AS pkg-proton-cachyos
-COPY proton-cachyos/ /work/
-WORKDIR /work
-RUN ./build.sh && /src/scrub-scratch.sh
-
-FROM scratch AS out-proton-cachyos
-COPY --from=pkg-proton-cachyos /work/out/ /
-
 FROM builder-base AS pkg-protontricks
 COPY protontricks/ /work/
 WORKDIR /work
@@ -251,6 +243,15 @@ FROM scratch AS out-umtp-responder
 COPY --from=pkg-umtp-responder /work/out/ /rpms/
 
 
+FROM builder-base AS pkg-wheekboard
+COPY wheekboard/ /work/
+WORKDIR /work
+RUN ./build.sh && /src/scrub-scratch.sh
+
+FROM scratch AS out-wheekboard
+COPY --from=pkg-wheekboard /work/out/ /rpms/
+
+
 FROM builder-base AS pkg-fex-sysroot
 COPY fex/ /work/
 WORKDIR /work
@@ -264,6 +265,22 @@ RUN ./build.sh && /src/scrub-scratch.sh
 
 FROM scratch AS out-fex
 COPY --from=pkg-fex /work/out/ /rpms/
+
+FROM builder-base AS pkg-fex-eac
+COPY fex-eac/ /work/
+WORKDIR /work
+RUN ./build.sh && /src/scrub-scratch.sh
+
+FROM scratch AS out-fex-eac
+COPY --from=pkg-fex-eac /work/out/ /
+
+FROM builder-base AS pkg-armada-stress
+COPY armada-stress/ /work/
+WORKDIR /work
+RUN ./build.sh && /src/scrub-scratch.sh
+
+FROM scratch AS out-armada-stress
+COPY --from=pkg-armada-stress /work/out/armada-stress /
 
 FROM builder-base AS pkg-fex-rootfs-archlinux
 COPY fex-rootfs-archlinux/ /work/

@@ -1,4 +1,4 @@
-import { PanelSection } from "@decky/ui";
+import { PanelSection } from "./Section";
 import { getRgb, setRgb } from "../backend";
 import { t } from "../i18n";
 import type { RgbConfig } from "../types";

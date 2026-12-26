@@ -1,16 +1,18 @@
 from .calibration import calibration_metadata
 from .controller import CONTROLLER_TYPES, controller_type, inputplumber_targets
 from .fan_curves import charging_fan_supported
-from .power import factory_power_defaults, parse_power, resolve_limits
+from .power import OVERCLOCK, factory_power_defaults, overclock_offered, parse_power, resolve_limits
 from .rgb import rgb_supported
 from .system import (
     abl_version,
     bottom_screen_status,
     bottom_screen_enabled,
+    bottom_shell,
     device_env,
     freq_limits,
     gyro_state,
     mtp_enabled,
+    rumble_state,
     os_version,
     perf_info,
     panel_calibration,
@@ -60,9 +62,16 @@ def build_profiles_config(power=None, env=None):
     env = device_env() if env is None else env
     limits = freq_limits(env)
     soc = env.get("ARMADA_SOC_CLASS", "")
+    power = resolve_limits(parse_power() if power is None else power, limits, soc)
+    defaults = resolve_limits(factory_power_defaults(), limits, soc)
+    offered = overclock_offered(env, limits)
+    if not offered:
+        for data in (power, defaults):
+            data["profiles"].pop(OVERCLOCK, None)
     return {
-        "power": resolve_limits(parse_power() if power is None else power, limits, soc),
-        "powerDefaults": resolve_limits(factory_power_defaults(), limits, soc),
+        "power": power,
+        "powerDefaults": defaults,
+        "overclockOffered": offered,
         "freqLimits": {key: limits[key] for key in ("gpuMhz", "gpuStockMaxMhz", "cpuPolicies", "cpuTopology")},
     }
 
@@ -72,6 +81,7 @@ def build_controller_config(env=None):
     return {
         "controllerType": controller_type(),
         "gyro": gyro_state(),
+        "rumble": rumble_state(),
         **calibration_metadata(),
         "controllerTypes": [
             {"data": key, "label": CONTROLLER_TYPES[key]} for key in inputplumber_targets(env)
@@ -100,9 +110,11 @@ def build_experimental_config(env=None):
             env.get("ARMADA_SECONDARY_CONNECTOR") and env.get("ARMADA_SECONDARY_TOUCHSCREEN")
         ),
         "bottomScreenEnabled": bottom_screen_enabled(),
+        "bottomShell": bottom_shell(),
         "bottomScreenBrightnessSupported": secondary["supported"],
         "bottomScreenActive": secondary["active"],
         "bottomScreenBrightness": secondary["brightness"],
+        "bottomScreenBrightnessSync": secondary["sync"],
         "swipeGesturesEnabled": swipe_gestures_enabled(),
         "mtpEnabled": mtp_enabled(),
         "desktopMode": desktop_mode(),

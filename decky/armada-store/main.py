@@ -2,18 +2,33 @@ import asyncio
 
 import armada_store  # configures the shared engine before anything uses it
 from armada_apps import catalog, installers, jobs, session, records, updates, userfs
-from armada_store import android, remote_catalog, shortcuts
+from armada_store import android, epic, remote_catalog, shortcuts
+
+
+def _rename_compat_tools():
+    try:
+        installers.rename_compat_tools({app["id"]: app.get("name") for app in catalog.all_apps()
+                                        if (app.get("install") or {}).get("type") == "compattool"})
+    except Exception as error:
+        print("armada-store: compatibility tool names not updated: {}".format(error))
 
 
 class Plugin:
     async def search_android(self, query, page=None, category=None):
         return await asyncio.to_thread(android.search, query, page, category)
 
+    async def epic_library(self):
+        return await asyncio.to_thread(epic.library)
+
+    async def set_anti_cheat(self, enabled):
+        return await asyncio.to_thread(epic.set_anti_cheat, bool(enabled))
+
     async def import_android(self, path):
         return await asyncio.to_thread(android.import_local, path)
 
     async def _main(self):
         await asyncio.to_thread(userfs.sweep_staging)
+        await asyncio.to_thread(_rename_compat_tools)
 
     async def _unload(self):
         # Inline: a to_thread call here can stall shutdown until Decky kills

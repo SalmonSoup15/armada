@@ -1,8 +1,9 @@
 import { call } from "@decky/api";
 import { configChanges } from "./lib/configPatch";
 import { waitForPendingSaves } from "./lib/configSaveQueue";
+import type { RecorderChange } from "./lib/recorder";
 import type { ConfigPatch } from "./lib/configPatch";
-import type { AboutConfig, CalibrationState, CompatAppliedState, ControllerConfig, CurvesState, DeviceConfig, ExperimentalConfig, FanCurve, FullConfig, GameMaintenanceState, GyroOrientation, InitialConfig, PanelAttr, PanelCalibration, PanelRate, PanelStep, PowerProfile, ProfilesConfig, RgbConfig, SleepLogsStatus, Tweaks } from "./types";
+import type { AboutConfig, BottomScreenOptions, DashboardPreferences, CalibrationState, CompatAppliedState, ControllerConfig, CurvesState, DeviceConfig, ExperimentalConfig, FanCurve, FullConfig, GameMaintenanceState, GyroOrientation, InitialConfig, PanelAttr, PanelCalibration, PanelRate, PanelStep, OverclockTune, PowerProfile, ProfilesConfig, RgbConfig, SleepLogsStatus, Tweaks } from "./types";
 
 function shareStartupRead<T>(read: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined;
@@ -18,6 +19,7 @@ export const getExperimentalConfig = () => call<[], ExperimentalConfig>("get_exp
 export const getAboutConfig = () => call<[], AboutConfig>("get_about_config");
 export const getStartupConfig = shareStartupRead(async () => { await waitForPendingSaves(); return getInitialConfig(); });
 export const getCompatMappedAppids = (tool: string) => call<[string], string[]>("get_compat_mapped_appids", tool);
+export const getCompatMappings = () => call<[], Record<string, string>>("get_compat_mappings");
 export const getGameMaintenance = (appid: string) => call<[string], GameMaintenanceState>("get_game_maintenance", appid);
 export const clearShaderCache = (appid: string) => call<[string], GameMaintenanceState>("clear_shader_cache", appid);
 export const clearFexCache = (appid: string) => call<[string], GameMaintenanceState>("clear_fex_cache", appid);
@@ -33,6 +35,7 @@ export const setSshEnabled = (enabled: boolean) => call<[boolean], boolean>("set
 export const setGyroEnabled = (enabled: boolean) => call<[boolean], boolean>("set_gyro_enabled", enabled);
 export const setGyroOrientation = (orientation: GyroOrientation) =>
   call<[GyroOrientation], GyroOrientation>("set_gyro_orientation", orientation);
+export const setRumbleStrength = (strength: number) => call<[number], number>("set_rumble_strength", strength);
 export const setMtpEnabled = (enabled: boolean) => call<[boolean], boolean>("set_mtp_enabled", enabled);
 export const getPanelCalibration = () => call<[], PanelCalibration>("get_panel_calibration");
 export const getPanelRate = () => call<[], PanelRate>("get_panel_rate");
@@ -42,7 +45,26 @@ export const stepPanel = (attr: PanelAttr, direction: "faster" | "slower") =>
 export const setPanel = (attr: PanelAttr, value: number) => call<[PanelAttr, number], boolean>("set_panel", attr, value);
 export const savePanel = (attr: PanelAttr) => call<[PanelAttr], { saved: number | null }>("save_panel", attr);
 export const setBottomScreenEnabled = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_enabled", enabled);
+export const getBottomScreenOptions = () => call<[], BottomScreenOptions>("get_bottom_screen_options");
+export const setDashboardPreference = <K extends keyof DashboardPreferences>(key: K, value: DashboardPreferences[K]) =>
+  call<[K, DashboardPreferences[K]], DashboardPreferences>("set_dashboard_preference", key, value);
+export const setBottomScreenButtons = (mapping: Record<string, string>) =>
+  call<[Record<string, string>], Record<string, string>>("set_bottom_screen_buttons", mapping);
+export const setBottomShell = (shell: string) => call<[string], string>("set_bottom_shell", shell);
+export type VelaChange = {
+  seq: number;
+  appid: string;
+  framegen?: { on: boolean; mult?: "auto" | number; target?: number; cap?: number; quality?: string };
+  upscale?: string;
+};
+export type VelaRequests = { watch: string | null; changes: VelaChange[] };
+export type SteamBridgeReply = { brightness: number | null; keyboard: { claimed: boolean; command: string | null }; vela?: VelaRequests; recording?: RecorderChange[] };
+export const steamBridge = (brightness: number | null, keyboard: boolean, vela: boolean) =>
+  call<[number | null, boolean, boolean], SteamBridgeReply | null>("steam_bridge", brightness, keyboard, vela);
+export const reportRecordingState = (state: Record<string, unknown>) => call<[Record<string, unknown>], void>("recording_state", state);
+export const reportVelaState = (state: Record<string, unknown>) => call<[Record<string, unknown>], void>("vela_state", state);
 export const setBottomScreenBrightness = (brightness: number) => call<[number], number>("set_bottom_screen_brightness", brightness);
+export const setBottomScreenBrightnessSync = (enabled: boolean) => call<[boolean], boolean>("set_bottom_screen_brightness_sync", enabled);
 export const getBottomScreenActive = () => call<[], boolean>("get_bottom_screen_active");
 export const setCompanionLocked = (locked: boolean) => call<[boolean], boolean>("set_companion_locked", locked);
 export const setDesktopMode = (value: string) => call<[string], string>("set_desktop_mode", value);
@@ -51,6 +73,8 @@ export const getSleepLogsStatus = () => call<[], SleepLogsStatus>("get_sleep_log
 export const setSleepLogsEnabled = (enabled: boolean) => call<[boolean], boolean>("set_sleep_logs_enabled", enabled);
 export const reapplyPerf = () => call<[], { pids?: number }>("reapply_perf");
 export const restartGameMode = () => call<[], boolean>("restart_game_mode");
+export const overclockTune = (action: "get" | "start" | "cancel" | "reset" | "dismiss") =>
+  call<[string], OverclockTune>("overclock_tune", action);
 export const setControllerType = (value: string) => call<[string], string>("set_controller_type", value);
 export const getRgb = () => call<[], RgbConfig | null>("get_rgb");
 export const setRgb = (

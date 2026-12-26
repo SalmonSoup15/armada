@@ -1,11 +1,13 @@
 import { showArmadaModal } from "../components/modalFocusView";
-import { Field, PanelSection } from "@decky/ui";
+import { Field } from "@decky/ui";
+import { PanelSection } from "../components/Section";
 import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { CreateCurveModal } from "../components/CreateCurveModal";
 import { FanCurveEditorModal } from "../components/FanCurveEditorModal";
 import { LoadingState } from "../components/LoadingState";
-import { ButtonRow, SectionDescription } from "../components/widgets";
+import { OverclockTuning } from "../components/OverclockTuning";
+import { ButtonRow } from "../components/widgets";
 import type { BackendState } from "../hooks/useBackendState";
 import { t, translateLabel } from "../i18n";
 import { titleCase } from "../lib/util";
@@ -54,19 +56,18 @@ export function Profiles({ config, setConfig, state }: {
 
   return <div>
     <PanelSection title={t("profiles.performance")}>
-      <SectionDescription>{t("profiles.performanceDescription")}</SectionDescription>
-      {profiles.map(([id, profile], index) => <ButtonRow key={id} bottomSeparator={index === profiles.length - 1 ? "none" : "standard"} layout="below" onClick={() => editPower(id)}>
+      {profiles.map(([id, profile], index) => <ButtonRow key={id} bottomSeparator={index === profiles.length - 1 ? "none" : "standard"} layout="below" edit onClick={() => editPower(id)}>
         {translateLabel(profile.label || titleCase(id))}
       </ButtonRow>)}
     </PanelSection>
+    {config.overclockOffered ? <OverclockTuning /> : null}
     <PanelSection title={t("profiles.fans")}>
-      <SectionDescription>{t("profiles.fansDescription")}</SectionDescription>
       {error ? <>
         <Field label={t("profiles.loadingError")} description={error} bottomSeparator="none" />
         <ButtonRow layout="below" onClick={() => { void refresh(); }}>{t("common.retry")}</ButtonRow>
       </> : null}
       {curves ? <>
-        {Object.entries(curves.fanCurves).map(([id, curve]) => <ButtonRow key={id} layout="below" onClick={() => editFan(id)}>
+        {Object.entries(curves.fanCurves).map(([id, curve]) => <ButtonRow key={id} layout="below" edit onClick={() => editFan(id)}>
           {translateLabel(curve.label || titleCase(id))}
         </ButtonRow>)}
         <ButtonRow variant="primary" bottomSeparator="none" layout="below" disabled={!Object.keys(curves.fanCurves).length} onClick={createFan}>{t("fanCurve.add")}</ButtonRow>

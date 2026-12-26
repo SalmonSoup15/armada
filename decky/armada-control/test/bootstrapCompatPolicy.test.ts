@@ -5,18 +5,21 @@ import * as protonPolicy from "../src/lib/protonPolicy.ts";
 import * as settingsQueue from "../src/lib/gameSettingsQueue.ts";
 import { createSteamFixture as setup, experimental, stable } from "./helpers/steam.ts";
 
-function bootstrap(t: TestContext, app: ReturnType<typeof setup>, config: any, previousTool = experimental, decky?: any, reread?: () => Promise<any>) {
+function bootstrap(t: TestContext, app: ReturnType<typeof setup>, config: any, previousTool = experimental, decky?: any, reread?: () => Promise<any>, pins: Record<string, string> = {}) {
   const ready = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
   const saved: Array<string | undefined> = [];
   // Run the delayed startup task without waiting on a real timer.
   let start!: () => void;
   const plugin = loadModule("index.tsx", (id: string) => {
     if (id === "@decky/api") return { definePlugin: (create: () => any) => create() };
-    if (id === "./Content") return { Content: "Content" };
+    if (id === "./components/ContentRoot") return { ContentRoot: "ContentRoot" };
+    if (id === "./lib/recorder") return { recorder: { stop: () => {} } };
+    if (id === "./settings") return { registerArmadaSettings: () => () => {} };
     if (id === "./backend") return {
       getStartupConfig: async () => config,
       getInitialConfig: reread,
       getCompatApplied: async () => ({ appids: [], protonDefault: previousTool }),
+      getCompatMappings: async () => pins,
       saveCompatApplied: async (_appids: string[], defaultTool?: string) => {
         saved.push(defaultTool);
         finished.resolve();
@@ -25,6 +28,7 @@ function bootstrap(t: TestContext, app: ReturnType<typeof setup>, config: any, p
     if (id === "./lib/steamCompat") return app.api;
     if (id === "./lib/steamProfileLocalization") return { registerSteamProfileLocalization: () => () => {} };
     if (id === "./lib/lockWatcher") return { registerLockWatcher: () => () => {} };
+    if (id === "./lib/steamBridge") return { registerSteamBridge: () => () => {} };
     if (id === "./lib/lowPowerDownloads") return { registerLowPowerDownloadEntry: () => () => {} };
     if (id === "./lib/gameSettingsShortcut") return { registerGameSettingsShortcut: () => () => {} };
     if (id === "./lib/protonPolicy") return protonPolicy;
@@ -84,6 +88,26 @@ test("bootstrap factory migration still runs when the global policy is unchanged
   await startup.finished;
   assert.deepEqual(writes, [[1, experimental]]);
   assert.deepEqual(startup.saved, [experimental]);
+});
+
+test("a factory default replacing a removed tool moves the games still pinned to it", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const app = setup();
+  const { game, writes } = app;
+  game(1, "", 0);
+  game(2, experimental, 250);
+  game(3, "", 0);
+  const startup = bootstrap(t, app, {
+    tweaks: { global: {}, games: {} }, protonDefaults: [stable],
+  }, "removed-proton", undefined, undefined, { "1": "removed-proton", "2": experimental, "3": "steamlinuxruntime_sniper" });
+  await startup.start();
+  // Steam settles an unset pin after a short real delay, so the library needs more polls to look stable.
+  for (let i = 0; i < 400 && !writes.length; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    t.mock.timers.tick(2000);
+  }
+  assert.deepEqual(writes, [[1, stable]]);
+  assert.deepEqual(startup.saved, [stable, undefined]);
 });
 
 test("bootstrap checks the revision inside its queue even when a choice changes away and back", async (t) => {

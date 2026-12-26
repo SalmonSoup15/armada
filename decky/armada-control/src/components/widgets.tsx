@@ -1,15 +1,17 @@
-import { ButtonItem, DialogButton, DialogButtonPrimary, DropdownItem, Field, Focusable, PanelSection, PanelSectionRow, SliderField, TextField, ToggleField, gamepadDialogClasses } from "@decky/ui";
+import { ButtonItem, DialogButton, DialogButtonPrimary, DropdownItem, Field, Focusable, PanelSectionRow, SliderField, TextField, ToggleField, gamepadDialogClasses } from "@decky/ui";
+import { PanelSection } from "./Section";
 import type { ComponentType, ReactNode } from "react";
 import type { ButtonItemProps, DialogButtonProps, FieldProps, SliderFieldProps, TextFieldProps } from "@decky/ui";
 import type { DropdownChoice } from "../types";
 import { t } from "../i18n";
 import { tabIcons } from "../icons";
+import { useWidePage } from "./WidePage";
 
-type Option = string | DropdownChoice;
+type Option = string | DropdownChoice | { data: number; label: string };
 type Separator = "standard" | "thick" | "none";
 
 export function ControlRow({ children }: { children: ReactNode }) {
-  return <PanelSectionRow>{children}</PanelSectionRow>;
+  return useWidePage() ? <>{children}</> : <PanelSectionRow>{children}</PanelSectionRow>;
 }
 
 export function ReadOnlyRow({ label, description, bottomSeparator = "standard" }: Pick<FieldProps, "label" | "description" | "bottomSeparator">) {
@@ -23,10 +25,6 @@ export function SupportingText({ children, className = "", focusable = false, co
   compact?: boolean;
 }) {
   return <Field className={["armada-supporting-text", className].filter(Boolean).join(" ")} description={children} bottomSeparator="none" padding={compact ? "compact" : undefined} focusable={focusable} highlightOnFocus={focusable} />;
-}
-
-export function SectionDescription({ children }: { children: ReactNode }) {
-  return <SupportingText className="armada-section-description">{children}</SupportingText>;
 }
 
 export function Subsection({ title, children }: { title: ReactNode; children: ReactNode }) {
@@ -46,7 +44,13 @@ export function LabelWithBadge({ children, badge, inline }: { children: ReactNod
   </span>;
 }
 
-export function ButtonRow({ children, variant = "secondary", bottomSeparator = "standard", ...props }: ButtonItemProps & { variant?: "primary" | "secondary" }) {
+// `edit` opens what its text names, which a Settings page shows as a label with an Edit button.
+export function ButtonRow({ children, variant = "secondary", bottomSeparator = "standard", edit = false, ...props }: ButtonItemProps & {
+  variant?: "primary" | "secondary";
+  edit?: boolean;
+}) {
+  const wide = useWidePage();
+  if (edit && wide) return <ButtonItem {...props} layout="inline" label={children} bottomSeparator={bottomSeparator}>{t("common.edit")}</ButtonItem>;
   if (variant === "primary") {
     const { layout, onClick, disabled, ...fieldProps } = props;
     return <ControlRow><Field {...fieldProps} childrenLayout={layout} childrenContainerWidth={props.childrenContainerWidth || "max"} bottomSeparator={bottomSeparator} disabled={disabled}>
@@ -70,13 +74,14 @@ export function SelectEdit({ label, description, value, options, onChange, disab
   placeholder?: string;
   bottomSeparator?: Separator;
 }) {
+  const wide = useWidePage();
   const rgOptions = options.map((option) => (typeof option === "string" ? { data: option, label: option } : option));
   return <ControlRow>
     <DropdownItem
       label={label}
       description={description}
       bottomSeparator={bottomSeparator}
-      layout="below"
+      layout={wide && label ? "inline" : "below"}
       disabled={disabled}
       strDefaultLabel={placeholder}
       selectedOption={value}

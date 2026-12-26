@@ -1,0 +1,512 @@
+From 938a6c00bbebb7fe834037f0827b716a71f95f69 Mon Sep 17 00:00:00 2001
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 21:30:21 -0800
+Subject: [PATCH] feat(force-feedback): adjustable intensity
+
+Handheld rumble motors are often much stronger than a gamepad's, and
+games have no common way to turn them down. Add a ForceFeedbackIntensity
+property to the manager, from 0.0 (off) to 1.0 (as requested), that scales
+the strength of every effect an evdev source device uploads: rumble
+magnitudes, periodic, constant and ramp levels, and their envelopes.
+Condition effects resist movement instead of vibrating and are left
+alone.
+
+INPUTPLUMBER_FF_INTENSITY sets the starting value, so a stored setting
+applies from boot. A change applies to the next effect a game or Steam
+uploads; effects already playing keep their strength until updated.
+Hidraw source devices are not scaled yet.
+---
+ .../dbus-xml/org.shadowblip.Input.Manager.xml |   5 +
+ .../org.shadowblip.InputPlumber.policy        |  20 ++
+ src/dbus/interface/manager.rs                 |  35 ++-
+ src/input/force_feedback.rs                   | 244 ++++++++++++++++++
+ src/input/mod.rs                              |   1 +
+ src/input/source/evdev/gamepad.rs             |  25 +-
+ 6 files changed, 317 insertions(+), 13 deletions(-)
+ create mode 100644 src/input/force_feedback.rs
+
+diff --git a/bindings/dbus-xml/org.shadowblip.Input.Manager.xml b/bindings/dbus-xml/org.shadowblip.Input.Manager.xml
+index 2b4a9b1..bf06350 100644
+--- a/bindings/dbus-xml/org.shadowblip.Input.Manager.xml
++++ b/bindings/dbus-xml/org.shadowblip.Input.Manager.xml
+@@ -81,6 +81,11 @@
+      on the system that have a Composite Device configuration.
+      -->
+     <property name="ManageAllDevices" type="b" access="readwrite"/>
++    <!--
++     How strongly force feedback plays on source devices, from 0.0 (off)
++     to 1.0 (as requested by the application).
++     -->
++    <property name="ForceFeedbackIntensity" type="d" access="readwrite"/>
+     <!--
+      Returns a list of supported target device ids. E.g. ["xb360", "deck"]
+      -->
+diff --git a/rootfs/usr/share/polkit-1/actions/org.shadowblip.InputPlumber.policy b/rootfs/usr/share/polkit-1/actions/org.shadowblip.InputPlumber.policy
+index b926bcc..e995a5a 100644
+--- a/rootfs/usr/share/polkit-1/actions/org.shadowblip.InputPlumber.policy
++++ b/rootfs/usr/share/polkit-1/actions/org.shadowblip.InputPlumber.policy
+@@ -334,6 +334,26 @@
+     </defaults>
+   </action>
+ 
++  <action id="org.shadowblip.InputPlumber.ForceFeedbackIntensity">
++    <description>Read ForceFeedbackIntensity</description>
++    <message>Authorization required to read the force feedback intensity.</message>
++    <defaults>
++      <allow_any>yes</allow_any>
++      <allow_inactive>yes</allow_inactive>
++      <allow_active>yes</allow_active>
++    </defaults>
++  </action>
++
++  <action id="org.shadowblip.InputPlumber.SetForceFeedbackIntensity">
++    <description>Modify ForceFeedbackIntensity</description>
++    <message>Authorization required to change the force feedback intensity.</message>
++    <defaults>
++      <allow_any>no</allow_any>
++      <allow_inactive>auth_admin</allow_inactive>
++      <allow_active>auth_admin</allow_active>
++    </defaults>
++  </action>
++
+   <action id="org.shadowblip.InputPlumber.CreateCompositeDevice">
+     <description>Create a composite device</description>
+     <message>Authorization required to create a composite device.</message>
+diff --git a/src/dbus/interface/manager.rs b/src/dbus/interface/manager.rs
+index 9de6da8..b0ccf58 100644
+--- a/src/dbus/interface/manager.rs
++++ b/src/dbus/interface/manager.rs
+@@ -8,7 +8,7 @@ use crate::{
+     config::{CompositeDeviceConfig, LoadError},
+     constants::BUS_PREFIX,
+     dbus::{interface::Unregisterable, polkit::check_polkit},
+-    input::{manager::ManagerCommand, target::TargetDeviceTypeId},
++    input::{force_feedback, manager::ManagerCommand, target::TargetDeviceTypeId},
+ };
+ 
+ /// The [ManagerInterface] provides a DBus interface that can be exposed for managing
+@@ -121,6 +121,39 @@ impl ManagerInterface {
+         Ok(())
+     }
+ 
++    /// How strongly force feedback plays on source devices, from 0.0 (off)
++    /// to 1.0 (as requested by the application).
++    #[zbus(property)]
++    async fn force_feedback_intensity(
++        &self,
++        #[zbus(connection)] conn: &Connection,
++        #[zbus(header)] hdr: Option<Header<'_>>,
++    ) -> fdo::Result<f64> {
++        check_polkit(
++            conn,
++            hdr,
++            "org.shadowblip.InputPlumber.ForceFeedbackIntensity",
++        )
++        .await?;
++        Ok(force_feedback::intensity())
++    }
++    #[zbus(property)]
++    async fn set_force_feedback_intensity(
++        &self,
++        value: f64,
++        #[zbus(connection)] conn: &Connection,
++        #[zbus(header)] hdr: Option<Header<'_>>,
++    ) -> zbus::Result<()> {
++        check_polkit(
++            conn,
++            hdr,
++            "org.shadowblip.InputPlumber.SetForceFeedbackIntensity",
++        )
++        .await?;
++        force_feedback::set_intensity(value).map_err(zbus::Error::Failure)?;
++        Ok(())
++    }
++
+     /// Returns a list of supported target device names. E.g. ["InputPlumber Mouse", "Microsoft
+     /// XBox 360 Gamepad"]
+     #[zbus(property)]
+diff --git a/src/input/force_feedback.rs b/src/input/force_feedback.rs
+new file mode 100644
+index 0000000..54ee770
+--- /dev/null
++++ b/src/input/force_feedback.rs
+@@ -0,0 +1,244 @@
++use std::sync::{
++    atomic::{AtomicU64, Ordering},
++    LazyLock,
++};
++
++use evdev::{FFEffectData, FFEffectKind, FFEnvelope};
++
++/// Environment variable that sets the starting intensity, from 0.0 to 1.0
++pub const INTENSITY_ENV: &str = "INPUTPLUMBER_FF_INTENSITY";
++
++static INTENSITY: LazyLock<AtomicU64> = LazyLock::new(|| {
++    let value = std::env::var(INTENSITY_ENV)
++        .ok()
++        .and_then(|value| value.trim().parse::<f64>().ok())
++        .filter(|value| value.is_finite())
++        .map(|value| value.clamp(0.0, 1.0))
++        .unwrap_or(1.0);
++    AtomicU64::new(value.to_bits())
++});
++
++/// Returns how strongly source devices play force feedback, from 0.0 (off)
++/// to 1.0 (as requested by the application).
++pub fn intensity() -> f64 {
++    f64::from_bits(INTENSITY.load(Ordering::Relaxed))
++}
++
++/// Set how strongly source devices play force feedback. Values outside
++/// 0.0 to 1.0 are clamped. Returns the value that was set.
++pub fn set_intensity(value: f64) -> Result<f64, String> {
++    if !value.is_finite() {
++        return Err(format!("invalid force feedback intensity: {value}"));
++    }
++    let value = value.clamp(0.0, 1.0);
++    INTENSITY.store(value.to_bits(), Ordering::Relaxed);
++    log::info!("Setting force feedback intensity: {value}");
++    Ok(value)
++}
++
++/// Scale the strength of the given effect by the current intensity.
++pub fn scale_effect(effect: FFEffectData) -> FFEffectData {
++    scale_effect_by(effect, intensity())
++}
++
++fn scale_effect_by(mut effect: FFEffectData, intensity: f64) -> FFEffectData {
++    if intensity >= 1.0 {
++        return effect;
++    }
++    let level = |value: i16| (f64::from(value) * intensity).round() as i16;
++    let magnitude = |value: u16| (f64::from(value) * intensity).round() as u16;
++    let envelope = |envelope: FFEnvelope| FFEnvelope {
++        attack_level: magnitude(envelope.attack_level),
++        fade_level: magnitude(envelope.fade_level),
++        ..envelope
++    };
++    effect.kind = match effect.kind {
++        FFEffectKind::Constant {
++            level: value,
++            envelope: env,
++        } => FFEffectKind::Constant {
++            level: level(value),
++            envelope: envelope(env),
++        },
++        FFEffectKind::Ramp {
++            start_level,
++            end_level,
++            envelope: env,
++        } => FFEffectKind::Ramp {
++            start_level: level(start_level),
++            end_level: level(end_level),
++            envelope: envelope(env),
++        },
++        FFEffectKind::Periodic {
++            waveform,
++            period,
++            magnitude: value,
++            offset,
++            phase,
++            envelope: env,
++        } => FFEffectKind::Periodic {
++            waveform,
++            period,
++            magnitude: level(value),
++            offset: level(offset),
++            phase,
++            envelope: envelope(env),
++        },
++        FFEffectKind::Rumble {
++            strong_magnitude,
++            weak_magnitude,
++        } => FFEffectKind::Rumble {
++            strong_magnitude: magnitude(strong_magnitude),
++            weak_magnitude: magnitude(weak_magnitude),
++        },
++        // Condition effects resist movement instead of vibrating.
++        kind => kind,
++    };
++    effect
++}
++
++#[cfg(test)]
++mod tests {
++    use evdev::{FFCondition, FFReplay, FFTrigger, FFWaveform};
++
++    use super::*;
++
++    fn effect(kind: FFEffectKind) -> FFEffectData {
++        FFEffectData {
++            direction: 0,
++            trigger: FFTrigger::default(),
++            replay: FFReplay {
++                length: 100,
++                delay: 0,
++            },
++            kind,
++        }
++    }
++
++    fn envelope(level: u16) -> FFEnvelope {
++        FFEnvelope {
++            attack_length: 10,
++            attack_level: level,
++            fade_length: 20,
++            fade_level: level,
++        }
++    }
++
++    #[test]
++    fn full_intensity_leaves_effects_unchanged() {
++        let rumble = effect(FFEffectKind::Rumble {
++            strong_magnitude: u16::MAX,
++            weak_magnitude: 1234,
++        });
++        assert_eq!(scale_effect_by(rumble, 1.0), rumble);
++    }
++
++    #[test]
++    fn rumble_is_scaled() {
++        let rumble = effect(FFEffectKind::Rumble {
++            strong_magnitude: u16::MAX,
++            weak_magnitude: 1000,
++        });
++        let scaled = scale_effect_by(rumble, 0.5);
++        assert_eq!(
++            scaled.kind,
++            FFEffectKind::Rumble {
++                strong_magnitude: 32768,
++                weak_magnitude: 500,
++            }
++        );
++        assert_eq!(scaled.replay, rumble.replay);
++    }
++
++    #[test]
++    fn zero_intensity_silences_rumble() {
++        let rumble = effect(FFEffectKind::Rumble {
++            strong_magnitude: u16::MAX,
++            weak_magnitude: u16::MAX,
++        });
++        assert_eq!(
++            scale_effect_by(rumble, 0.0).kind,
++            FFEffectKind::Rumble {
++                strong_magnitude: 0,
++                weak_magnitude: 0,
++            }
++        );
++    }
++
++    #[test]
++    fn periodic_levels_and_envelope_are_scaled() {
++        let periodic = effect(FFEffectKind::Periodic {
++            waveform: FFWaveform::Sine,
++            period: 50,
++            magnitude: -20000,
++            offset: 4000,
++            phase: 7,
++            envelope: envelope(10000),
++        });
++        assert_eq!(
++            scale_effect_by(periodic, 0.25).kind,
++            FFEffectKind::Periodic {
++                waveform: FFWaveform::Sine,
++                period: 50,
++                magnitude: -5000,
++                offset: 1000,
++                phase: 7,
++                envelope: envelope(2500),
++            }
++        );
++    }
++
++    #[test]
++    fn constant_and_ramp_are_scaled() {
++        let constant = effect(FFEffectKind::Constant {
++            level: i16::MAX,
++            envelope: envelope(0),
++        });
++        assert_eq!(
++            scale_effect_by(constant, 0.5).kind,
++            FFEffectKind::Constant {
++                level: 16384,
++                envelope: envelope(0),
++            }
++        );
++        let ramp = effect(FFEffectKind::Ramp {
++            start_level: -8000,
++            end_level: 8000,
++            envelope: envelope(400),
++        });
++        assert_eq!(
++            scale_effect_by(ramp, 0.5).kind,
++            FFEffectKind::Ramp {
++                start_level: -4000,
++                end_level: 4000,
++                envelope: envelope(200),
++            }
++        );
++    }
++
++    #[test]
++    fn condition_effects_are_unchanged() {
++        let condition = FFCondition {
++            right_saturation: 100,
++            left_saturation: 100,
++            right_coefficient: 50,
++            left_coefficient: 50,
++            deadband: 0,
++            center: 0,
++        };
++        let spring = effect(FFEffectKind::Spring {
++            condition: [condition; 2],
++        });
++        assert_eq!(scale_effect_by(spring, 0.5), spring);
++    }
++
++    #[test]
++    fn set_intensity_clamps_and_rejects_nan() {
++        assert!(set_intensity(f64::NAN).is_err());
++        assert_eq!(set_intensity(1.5), Ok(1.0));
++        assert_eq!(set_intensity(-0.5), Ok(0.0));
++        assert_eq!(set_intensity(0.4), Ok(0.4));
++        assert_eq!(intensity(), 0.4);
++        assert_eq!(set_intensity(1.0), Ok(1.0));
++    }
++}
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 7a96177..cd9398a 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -2,6 +2,7 @@
+ pub mod capability;
+ pub mod composite_device;
+ pub mod event;
++pub mod force_feedback;
+ pub mod info;
+ pub mod manager;
+ pub mod output_capability;
+diff --git a/src/input/source/evdev/gamepad.rs b/src/input/source/evdev/gamepad.rs
+index fbe2a82..1cb3adb 100644
+--- a/src/input/source/evdev/gamepad.rs
++++ b/src/input/source/evdev/gamepad.rs
+@@ -16,6 +16,7 @@ use crate::drivers::steam_deck::hid_report::{
+     PackedTriggerVibration, PadSide, TriggerSide,
+ };
+ use crate::input::event::evdev::translator::EventTranslator;
++use crate::input::force_feedback::scale_effect;
+ use crate::input::output_capability::{Haptic, OutputCapability, LED};
+ use crate::{
+     drivers::dualsense::hid_report::SetStatePackedOutputData,
+@@ -242,7 +243,7 @@ impl GamepadEventDevice {
+                 },
+             };
+             log::trace!("Uploading FF effect data");
+-            let effect = self.device.upload_ff_effect(effect_data)?;
++            let effect = self.device.upload_ff_effect(scale_effect(effect_data))?;
+             let id = effect.id() as i16;
+             self.ff_effects.insert(id, effect);
+             self.ff_effects_dualsense = Some(id);
+@@ -284,7 +285,7 @@ impl GamepadEventDevice {
+             },
+         };
+         log::trace!("Updating effect data");
+-        effect.update(effect_data)?;
++        effect.update(scale_effect(effect_data))?;
+         log::trace!("Playing effect with data: {:?}", effect_data);
+         effect.play(1)?;
+ 
+@@ -311,7 +312,7 @@ impl GamepadEventDevice {
+                 },
+             };
+             log::trace!("Uploading FF effect data");
+-            let effect = self.device.upload_ff_effect(effect_data)?;
++            let effect = self.device.upload_ff_effect(scale_effect(effect_data))?;
+             let id = effect.id() as i16;
+             self.ff_effects.insert(id, effect);
+             self.ff_effects_deck = Some(id);
+@@ -357,7 +358,7 @@ impl GamepadEventDevice {
+             },
+         };
+         log::trace!("Updating effect data");
+-        effect.update(effect_data)?;
++        effect.update(scale_effect(effect_data))?;
+         log::trace!("Playing effect with data: {:?}", effect_data);
+         effect.play(1)?;
+ 
+@@ -386,7 +387,7 @@ impl GamepadEventDevice {
+                 },
+             };
+             log::trace!("Uploading generic rumble FF effect");
+-            let effect = self.device.upload_ff_effect(effect_data)?;
++            let effect = self.device.upload_ff_effect(scale_effect(effect_data))?;
+             let id = effect.id() as i16;
+             self.ff_effects.insert(id, effect);
+             self.ff_effects_rumble = Some(id);
+@@ -416,7 +417,7 @@ impl GamepadEventDevice {
+                 weak_magnitude,
+             },
+         };
+-        effect.update(effect_data)?;
++        effect.update(scale_effect(effect_data))?;
+         effect.play(1)?;
+         Ok(())
+     }
+@@ -444,7 +445,7 @@ impl GamepadEventDevice {
+                 },
+             };
+             log::trace!("Uploading FF effect data");
+-            let effect = self.device.upload_ff_effect(effect_data)?;
++            let effect = self.device.upload_ff_effect(scale_effect(effect_data))?;
+             let id = effect.id() as i16;
+             self.ff_effects.insert(id, effect);
+             self.ff_effects_deck = Some(id);
+@@ -508,7 +509,7 @@ impl GamepadEventDevice {
+             },
+         };
+         log::trace!("Updating effect data");
+-        effect.update(effect_data)?;
++        effect.update(scale_effect(effect_data))?;
+         log::trace!("Playing effect with data: {:?}", effect_data);
+         effect.play(1)?;
+ 
+@@ -537,7 +538,7 @@ impl GamepadEventDevice {
+                     weak_magnitude: 0,
+                 },
+             };
+-            let effect = self.device.upload_ff_effect(effect_data)?;
++            let effect = self.device.upload_ff_effect(scale_effect(effect_data))?;
+             let id = effect.id() as i16;
+             self.ff_effects.insert(id, effect);
+             self.ff_effects_deck = Some(id);
+@@ -567,7 +568,7 @@ impl GamepadEventDevice {
+                 weak_magnitude,
+             },
+         };
+-        effect.update(effect_data)?;
++        effect.update(scale_effect(effect_data))?;
+         effect.play(1)?;
+ 
+         Ok(())
+@@ -846,7 +847,7 @@ impl SourceOutputDevice for GamepadEventDevice {
+             log::debug!("Device does not support FF effects");
+             return Ok(-1);
+         }
+-        match self.device.upload_ff_effect(effect) {
++        match self.device.upload_ff_effect(scale_effect(effect)) {
+             Ok(effect) => {
+                 let id = effect.id() as i16;
+                 self.ff_effects.insert(id, effect);
+@@ -868,7 +869,7 @@ impl SourceOutputDevice for GamepadEventDevice {
+             return Ok(());
+         };
+ 
+-        if let Err(e) = current_effect.update(effect) {
++        if let Err(e) = current_effect.update(scale_effect(effect)) {
+             log::warn!("Failed to update effect with id {effect_id}: {:?}", e);
+         }
+ 
+-- 
+2.43.0
+

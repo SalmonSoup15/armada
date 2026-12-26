@@ -97,27 +97,48 @@ test("targeted patches retain inheritance masks and safely delete custom environ
   assert.deepEqual(configChanges(after, { global: {}, games: {} }), [{ path: ["games", "7"], remove: true }]);
 });
 
-test("loaded Controller state distinguishes calibration dates and gates gyro controls", async () => {
-  const orientations: string[] = [];
-  const { Controller } = loadModule("tabs/Controller.tsx", {
+function loadController(orientations: string[] = [], rumbleStrengths: number[] = []) {
+  return loadModule("tabs/Controller.tsx", {
     "@decky/api": {}, "@decky/ui": { PanelSection: "Section" },
     react: { useState: () => [false, () => {}], useRef: (current: any) => ({ current }) },
     "../backend": { setGyroOrientation: async (value: string) => { orientations.push(value); return value; } }, "../components/Calibration": {},
-    "../components/widgets": { ButtonRow: "Button", ReadOnlyRow: "ReadOnly", SelectEdit: "Select", ToggleRow: "Toggle", SectionDescription: "Description" },
+    "../components/widgets": { ButtonRow: "Button", ReadOnlyRow: "ReadOnly", SelectEdit: "Select", SliderEdit: "Slider", ToggleRow: "Toggle" },
+    "../hooks/useDebouncedApply": { useDebouncedApply: () => (value: number) => { rumbleStrengths.push(value); } },
     "../i18n": { t: (key: string) => key, translateLabel: (text: string) => text, getCurrentLocale: () => "en" },
     "../lib/configMutation": { createConfigMutation, markConfigFieldChange },
-  });
+  }).Controller;
+}
+
+const noRumble = { supported: false, strength: 100 };
+
+test("loaded Controller state distinguishes calibration dates and gates gyro controls", async () => {
+  const orientations: string[] = [];
+  const Controller = loadController(orientations);
   for (const [hasCalibration, calibratedAt, gyroSupported, expected] of [
     [false, null, true, "common.never"], [true, null, false, "common.unknown"], [true, "2026-10-26T12:00:00Z", true, "Oct 26, 2026"],
   ]) {
-    const rows = elements(Controller({ config: { hasCalibration, calibratedAt, gyro: { supported: gyroSupported } }, setConfig: () => {} }));
+    const rows = elements(Controller({ config: { hasCalibration, calibratedAt, gyro: { supported: gyroSupported }, rumble: noRumble }, setConfig: () => {} }));
     assert.equal(rows.find(row => row.type === "ReadOnly").props.description, expected);
     assert.equal(rows.some(row => row.props?.label === "settings.enableGyro"), gyroSupported);
     assert.equal(rows.some(row => row.props?.label === "settings.gyroOrientation"), false);
+    assert.equal(rows.some(row => row.props?.label === "settings.rumbleStrength"), false);
   }
-  const rows = elements(Controller({ config: { gyro: { supported: true, enabled: true, orientation: "custom" } }, setConfig: () => {} }));
+  const rows = elements(Controller({ config: { gyro: { supported: true, enabled: true, orientation: "custom" }, rumble: noRumble }, setConfig: () => {} }));
   const orientation = rows.find(row => row.props?.label === "settings.gyroOrientation");
   assert.deepEqual(Array.from(orientation.props.options, (option: any) => option.data), ["default", "pitch-roll", "pitch-yaw", "roll-yaw", "custom"]);
   await orientation.props.onChange("pitch-roll");
   assert.deepEqual(orientations, ["pitch-roll"]);
+});
+
+test("Controller shows vibration strength on devices with a rumble motor", () => {
+  const strengths: number[] = [];
+  const Controller = loadController([], strengths);
+  const rows = elements(Controller({ config: { gyro: { supported: false }, rumble: { supported: true, strength: 60 } }, setConfig: () => {} }));
+  const slider = rows.find(row => row.props?.label === "settings.rumbleStrength");
+  assert.equal(slider.type, "Slider");
+  assert.deepEqual([slider.props.value, slider.props.min, slider.props.max], [60, 0, 100]);
+  assert.equal(slider.props.renderValue(0), "settings.rumbleOff");
+  assert.equal(slider.props.renderValue(60), "60%");
+  slider.props.onChange(35);
+  assert.deepEqual(strengths, [35]);
 });

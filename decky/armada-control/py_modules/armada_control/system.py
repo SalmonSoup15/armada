@@ -15,6 +15,7 @@ SLEEP_DEBUG_MODULE = Path("/usr/lib/armada/armada_sleep_debug.py")
 SLEEP_LOG_HOOK_SOURCE = Path(__file__).with_name("sleep_debug_hook.sh")
 SLEEP_LOG_HOOK = Path("/etc/armada/sleep-debug-hook")
 SLEEP_LOG_DROPIN = Path("/etc/systemd/system/systemd-suspend.service.d/90-armada-sleep-debug.conf")
+OVERCLOCK_STATE = Path("/var/lib/armada/overclock.json")
 PANEL_CALIBRATION = "/usr/libexec/armada/panel-calibration"
 SLEEP_MODE_LABELS = {
     "s2idle": "Native",
@@ -132,6 +133,18 @@ def set_gyro_orientation(orientation):
     return call("set_gyro_orientation", orientation=orientation)["orientation"]
 
 
+def rumble_state():
+    try:
+        state = call("get_rumble")
+        return {"supported": bool(state["supported"]), "strength": int(state["strength"])}
+    except Exception:
+        return {"supported": False, "strength": 100}
+
+
+def set_rumble_strength(strength):
+    return int(call("set_rumble_strength", strength=round(strength))["strength"])
+
+
 def set_ssh_enabled(enabled):
     return bool(call("set_ssh_enabled", enabled=bool(enabled)).get("enabled"))
 
@@ -192,9 +205,10 @@ def bottom_screen_status():
             "supported": supported,
             "brightness": int(result.get("brightness", 0)) if supported else 0,
             "active": bool(result.get("active")),
+            "sync": bool(result.get("sync")),
         }
     except Exception:
-        return {"supported": False, "brightness": 0, "active": False}
+        return {"supported": False, "brightness": 0, "active": False, "sync": False}
 
 
 def bottom_screen_brightness():
@@ -206,8 +220,23 @@ def bottom_screen_active():
     return bottom_screen_status()["active"]
 
 
+def bottom_shell():
+    try:
+        return str(call("get_bottom_shell").get("shell") or "dashboard")
+    except Exception:
+        return "dashboard"
+
+
+def set_bottom_shell(shell):
+    return str(call("set_bottom_shell", shell=shell).get("shell"))
+
+
 def set_bottom_screen_brightness(brightness):
     return int(call("set_bottom_screen_brightness", brightness=brightness).get("brightness", 0))
+
+
+def set_bottom_screen_brightness_sync(enabled):
+    return bool(call("set_bottom_screen_brightness_sync", enabled=bool(enabled)).get("enabled"))
 
 
 def set_companion_locked(locked):
@@ -439,10 +468,24 @@ def cpu_policies(sysfs):
     return sorted(policies, key=lambda policy: policy["id"])
 
 
+def gpu_clock_ceiling(env):
+    """The known firmware clock limit in MHz, or 0 once tuning has shown this chip passes it."""
+    limit = str(env.get("ARMADA_GPU_CLOCK_LIMIT_MHZ", "")).strip()
+    try:
+        if json.loads(OVERCLOCK_STATE.read_text(encoding="utf-8"))["clockLimit"]["result"] == "open":
+            return 0
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return int(limit) if limit.isdigit() else 0
+
+
 def freq_limits(env=None, sysfs=Path("/sys")):
     env = device_env() if env is None else env
     gpu = gpu_devfreq(sysfs)
     gpu_hz = freq_list(gpu / "available_frequencies") if gpu else []
+    ceiling = gpu_clock_ceiling(env)
+    if ceiling:
+        gpu_hz = [hz for hz in gpu_hz if hz // 1_000_000 <= ceiling] or gpu_hz
     stock = str(env.get("ARMADA_GPU_STOCK_MAX_MHZ", "")).strip()
     stock_hz = 0
     if gpu_hz:
@@ -465,3 +508,13 @@ def freq_limits(env=None, sysfs=Path("/sys")):
 
 def restart_game_mode():
     return bool(call("restart_game_mode").get("ok"))
+
+
+def overclock_tune(action):
+    if action not in ("get", "start", "cancel", "reset", "dismiss"):
+        raise ValueError("invalid overclock action")
+    if action == "dismiss":
+        call("dismiss_overclock_notice")
+    elif action != "get":
+        call(f"{action}_overclock_tune")
+    return call("get_overclock_tune")

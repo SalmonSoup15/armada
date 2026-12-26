@@ -78,7 +78,8 @@ export function createContentFixture({ games = [], autoLoad = false }: { games?:
     },
   };
   const components = ["components/TabNavigation", "components/ArmadaStyles", "components/LoadingState", "components/ConfigSection",
-    "tabs/Compatibility", "tabs/Profiles", "tabs/Controller", "tabs/System", "tabs/RGB", "tabs/About"];
+    "tabs/Compatibility", "tabs/Profiles", "tabs/Controller", "tabs/System", "tabs/RGB", "tabs/About",
+    "tabs/BottomScreen", "tabs/Recording", "components/SettingsPageFrame"];
   const api = loadModule("Content.tsx", {
     react,
     "./components/SleepLogs": { SleepLogs: "SleepLogs" },

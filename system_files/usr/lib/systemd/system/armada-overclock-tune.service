@@ -1,0 +1,10 @@
+[Unit]
+Description=Tune the Overclocked performance profile for this chip
+After=armada-powerd.service
+Requisite=armada-powerd.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/armada/armada-overclock-tune run
+KillMode=mixed
+TimeoutStopSec=40

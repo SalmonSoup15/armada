@@ -15,3 +15,19 @@ Subject: [PATCH] arm64: dts: qcom: odin2: keep the panel and touch IO supply on
  /*
   * AYN Odin 2 has two extra back buttons (M1, M2) on the lower back of
   * the device. They are plain active-low SoC TLMM GPIOs (M1 = GPIO_57,
+
+From: SalmonSoup15 <148728944+SalmonSoup15@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: qcom: ayn-odin2: add GPU OPPs above 680 MHz
+
+Include the GPU steps up to 1 GHz from Qualcomm's handheld Adreno 740
+table. Armada keeps its power profiles at the stock 680 MHz and only the
+Overclocked profile uses these, up to the step this chip passed in tuning.
+
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-odin2.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-odin2.dts
+@@ -366,3 +366,5 @@
+ 		};
+ 	};
+ };
++
++#include "sm8550-gpu-hhg-opps.dtsi"

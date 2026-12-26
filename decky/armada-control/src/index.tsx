@@ -1,21 +1,25 @@
 import { definePlugin } from "@decky/api";
-import { getCompatApplied, getInitialConfig, getStartupConfig, saveCompatApplied } from "./backend";
-import { Content } from "./Content";
+import { getCompatApplied, getCompatMappings, getInitialConfig, getStartupConfig, saveCompatApplied } from "./backend";
+import { ContentRoot } from "./components/ContentRoot";
+import type { InstalledGame } from "./types";
 import {
   configureCompatPolicy,
-  defaultWindowsCompatTool,
   getProtonTools,
   getCompatPolicyRevision,
   initializeHandledGames,
   migrateWindowsCompatTool,
   persistHandledGames as persistCompatHandledGames,
   registerLibraryWatcher,
+  reconcileToolPins,
   setPluginLaunchWrappers,
 } from "./lib/steamCompat";
 import { factoryDefaultTransition } from "./lib/protonPolicy";
 import { registerSteamProfileLocalization } from "./lib/steamProfileLocalization";
 import { registerLockWatcher } from "./lib/lockWatcher";
+import { recorder } from "./lib/recorder";
+import { registerSteamBridge } from "./lib/steamBridge";
 import { registerLowPowerDownloadEntry } from "./lib/lowPowerDownloads";
+import { registerArmadaSettings } from "./settings";
 import { registerGameSettingsShortcut } from "./lib/gameSettingsShortcut";
 import { runGameSettingsMutation } from "./lib/gameSettingsQueue";
 
@@ -23,8 +27,10 @@ export default definePlugin(() => {
   let unregisterLibraryWatcher = () => {};
   const unregisterProfileLocalization = registerSteamProfileLocalization();
   const unregisterLockWatcher = registerLockWatcher();
+  const unregisterSteamBridge = registerSteamBridge();
   const unregisterLowPowerDownloadEntry = registerLowPowerDownloadEntry();
   const unregisterGameSettingsShortcut = registerGameSettingsShortcut();
+  const unregisterSettingsPages = registerArmadaSettings();
   const persistHandledGames = () => {
     persistCompatHandledGames(saveCompatApplied).catch(() => {});
   };
@@ -70,15 +76,15 @@ export default definePlugin(() => {
       const persist = handled.loaded ? persistHandledGames : () => {};
       window.setTimeout(() => {
         if (cancelled) return;
-        unregisterLibraryWatcher = registerLibraryWatcher(async (games) => {
+        const applyFactoryDefault = async (games: InstalledGame[]) => {
           if (!handled.loaded || explicitTool || !startupPolicyUnchanged || getCompatPolicyRevision() !== initialPolicyRevision) {
             return persist();
           }
           const tools = await getProtonTools();
           if (cancelled) return;
-          const nextTool = defaultWindowsCompatTool(tools, config.protonDefaults);
-          if (!nextTool && config.protonDefaults.length) return "retry";
-          const transition = factoryDefaultTransition(explicitTool, handled.loaded, handled.state.protonDefault, nextTool);
+          const transition = factoryDefaultTransition(
+            explicitTool, handled.loaded, handled.state.protonDefault, config.protonDefaults, tools);
+          if (transition === "wait") return "retry";
           if (!transition) return persist();
           try {
             return await runGameSettingsMutation(async () => {
@@ -96,21 +102,37 @@ export default definePlugin(() => {
           } catch {
             if (!cancelled) persist();
           }
+        };
+        // A retry for the pin check must not run the migration again and lose its result.
+        let migration: { result: Awaited<ReturnType<typeof applyFactoryDefault>> } | undefined;
+        // The watcher polls every 2 s; after a minute the migration result must not wait any longer.
+        let pinChecks = 30;
+        unregisterLibraryWatcher = registerLibraryWatcher(async (games) => {
+          const result = migration ? migration.result : await applyFactoryDefault(games);
+          if (result === "retry" || cancelled) return result;
+          migration = { result };
+          const reconciled = await reconcileToolPins(getCompatMappings).catch(() => "retry" as const);
+          if (reconciled === "retry") return --pinChecks > 0 ? reconciled : result;
+          if (reconciled) persist();
+          return result;
         }, persist);
       }, 3000);
     })
     .catch(() => {});
   return {
     name: "Armada Control",
-    content: <Content />,
+    content: <ContentRoot />,
     onDismount() {
       cancelled = true;
       decky?.removeEventListener?.("loader/import_plugin", onPluginLoaded);
       unregisterLibraryWatcher();
       unregisterProfileLocalization();
       unregisterLockWatcher();
+      unregisterSteamBridge();
+      recorder.stop();
       unregisterLowPowerDownloadEntry();
       unregisterGameSettingsShortcut();
+      unregisterSettingsPages();
     },
     icon: (
       <svg

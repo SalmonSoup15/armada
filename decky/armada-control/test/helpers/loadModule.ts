@@ -16,13 +16,16 @@ export function loadModule(file: string, dependencies: Record<string, any> | ((i
   const element = (type: any, props: any, key?: string) => ({ type, props, key });
   const modules = { "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" }, ...(typeof dependencies === "function" ? {} : dependencies) };
   const exports = {};
-  runInNewContext(code, { ...globals, exports, require: (id: string) => {
+  const resolve = (id: string): any => {
     if (Object.prototype.hasOwnProperty.call(modules, id)) return modules[id];
     if (typeof dependencies === "function") {
       const resolved = dependencies(id);
       if (resolved !== undefined) return resolved;
     }
+    // Sections look like Steam's Quick Access ones unless a test provides its own.
+    if (/\/Section$/.test(id)) return { PanelSection: resolve("@decky/ui").PanelSection };
     throw Error(`Unexpected import in ${file}: ${id}`);
-  } });
+  };
+  runInNewContext(code, { ...globals, exports, require: resolve });
   return exports;
 }

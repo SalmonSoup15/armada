@@ -239,38 +239,14 @@ launch = load_script("armada-game-launch")
 with open(os.path.join(LIBEXEC, "armada-game-launch"), "rb") as f:
     check("wrapper interpreter is PATH-independent", f.readline() == b"#!/usr/bin/python3\n")
 
-appimage = pathlib.Path(WORK) / "test.AppImage"
-appimage.write_bytes(b"\x7fELF" + b"\0" * 4 + b"AI\x02")
-not_appimage = pathlib.Path(WORK) / "not-an-appimage"
-not_appimage.write_bytes(b"#!/bin/sh\n")
-fifo = pathlib.Path(WORK) / "argv-fifo"
-os.mkfifo(fifo)
-check("non-regular argv rejected", not launch.is_appimage(str(fifo)))
-saved_path = os.environ.get("PATH")
-try:
-    os.environ["PATH"] = "/steam/runtime/bin"
-    launch.prepare_appimage_path(["/steam-launch-wrapper", "--", str(appimage)])
-    check("AppImage command chain gets system PATH first",
-          os.environ["PATH"] == "/usr/bin:/usr/local/bin:/bin:/steam/runtime/bin")
-    os.environ["PATH"] = "/steam/runtime/bin"
-    launch.prepare_appimage_path(["/steam-launch-wrapper", "--", str(not_appimage)])
-    check("non-AppImage PATH unchanged", os.environ["PATH"] == "/steam/runtime/bin")
-    os.environ["PATH"] = "/steam/runtime/bin:/bin"
-    launch.prepare_appimage_path([str(appimage)])
-    check("existing PATH preserved as suffix",
-          os.environ["PATH"] == "/usr/bin:/usr/local/bin:/bin:/steam/runtime/bin:/bin")
-finally:
-    if saved_path is None:
-        os.environ.pop("PATH", None)
-    else:
-        os.environ["PATH"] = saved_path
-
 id_keys = ("STEAM_COMPAT_APP_ID", "SteamAppId", "SteamGameId")
 saved_ids = {key: os.environ.pop(key) for key in id_keys if key in os.environ}
 try:
     os.environ.update({"STEAM_COMPAT_APP_ID": "0", "SteamAppId": "3715325483"})
     check("shortcut compat app id 0 falls through to SteamAppId",
           launch.appid() == "3715325483")
+    os.environ.update({"SteamAppId": "0", "SteamGameId": str(3715325483 << 32 | 0x02000000)})
+    check("a shortcut's game id gives its app id", launch.appid() == "3715325483")
     os.environ.update({"STEAM_COMPAT_APP_ID": "620", "SteamAppId": "620"})
     check("Steam game uses its compat app id", launch.appid() == "620")
 finally:
@@ -602,6 +578,57 @@ with patch.dict(os.environ, {"DXVK_HDR": "1"}):
     check("hdr off replaces Steam's DXVK_HDR", os.environ["DXVK_HDR"] == "0")
     check("hdr off disables HDR in the WSI layer", os.environ["GAMESCOPE_WSI_DISABLE_HDR"] == "1")
 
+# --- armada-game-launch: prefix links into other compat tools ---------------
+links_root = pathlib.Path(WORK) / "foreign-links"
+current = links_root / "current"
+other = links_root / "other"
+for tool in (current, other):
+    (tool / "files/lib/wine/aarch64-windows").mkdir(parents=True)
+    (tool / "files/share/default_pfx_arm64/drive_c/windows/system32").mkdir(parents=True)
+    (tool / "proton").write_text("")
+(current / "files/share/default_pfx_arm64/drive_c/windows/system32/kernel32.dll").write_text("")
+compatdata = links_root / "compatdata"
+sys32 = compatdata / "pfx/drive_c/windows/system32"
+(sys32 / "drivers").mkdir(parents=True)
+os.symlink(current, links_root / "current-link")
+links = {
+    # only the other tool ships it: dropped, even when the other tool is gone
+    "wpcap.dll": f"{other}/files/lib/wine/aarch64-windows/wpcap.dll",
+    "drivers/wdfldr.sys": f"{links_root}/removed/files/lib/wine/aarch64-windows/wdfldr.sys",
+    "umu.exe": f"{links_root}/old/files/lib64/wine/umu.exe",
+    # the current tool's own link, through a symlinked path
+    "winepulse.drv": f"{links_root}/current-link/files/lib/wine/aarch64-windows/winepulse.drv",
+    # in the current template: Proton relinks it
+    "kernel32.dll": f"{other}/files/lib/wine/aarch64-windows/kernel32.dll",
+    # the current tool's own link
+    "icuuc68.dll": f"{current}/files/lib/wine/icu/aarch64-windows/icuuc68.dll",
+    # not a Wine builtin
+    "game.dll": "/opt/somewhere/game.dll",
+}
+for rel, target in links.items():
+    os.symlink(target, sys32 / rel)
+(sys32 / "native.dll").write_text("")
+launch.drop_foreign_builtin_links({
+    "STEAM_COMPAT_DATA_PATH": str(compatdata),
+    "STEAM_COMPAT_TOOL_PATHS": f"{current}:{links_root}/runtime",
+})
+check("foreign builtin links dropped",
+      not any(os.path.lexists(sys32 / rel) for rel in ("wpcap.dll", "drivers/wdfldr.sys", "umu.exe")))
+check("other prefix files kept",
+      all(os.path.lexists(sys32 / rel) for rel in ("kernel32.dll", "icuuc68.dll", "winepulse.drv", "game.dll", "native.dll")))
+os.symlink(links["wpcap.dll"], sys32 / "wpcap.dll")
+launch.drop_foreign_builtin_links({
+    "STEAM_COMPAT_DATA_PATH": str(compatdata),
+    "STEAM_COMPAT_TOOL_PATHS": f"{links_root}/runtime",
+})
+check("no Proton in the tool paths leaves the prefix alone", os.path.lexists(sys32 / "wpcap.dll"))
+shutil.rmtree(current / "files/share/default_pfx_arm64")
+launch.drop_foreign_builtin_links({
+    "STEAM_COMPAT_DATA_PATH": str(compatdata),
+    "STEAM_COMPAT_TOOL_PATHS": str(current),
+})
+check("a Proton without a prefix template leaves the prefix alone", os.path.lexists(sys32 / "wpcap.dll"))
+
 # --- armada-game-launch: Decky plugin wrappers -------------------------------
 import armada_launch_plugins
 
@@ -638,6 +665,16 @@ check("plugin wrappers: sorted, ~ and relative paths resolved, bad ones skipped"
       launch.plugin_wrappers(plugin_home) == [vela, lsfg])
 check("a plugin without a name uses its folder",
       [p["name"] for p in armada_launch_plugins.declared(plugin_home)] == ["Vela", "LSFG", "e-noexec", "f-missing"])
+games = pathlib.Path(WORK) / "epic"
+(games / "EasyAntiCheat").mkdir(parents=True)
+legendary = plugin_home / ".config/heroic/legendaryConfig/legendary"
+legendary.mkdir(parents=True)
+(legendary / "installed.json").write_text(json.dumps({"Sugar": {"install_path": str(games)}, "Clean": {"install_path": WORK + "/absent"}}))
+epic = ["/usr/libexec/armada/armada-epic-launch", "Sugar", "proton"]
+check("an Epic game's anti-cheat is found from its launch command", launch.armada_epic.uses_eac(epic, plugin_home))
+check("other launches have none", not any(launch.armada_epic.uses_eac(args, plugin_home) for args in (
+    ["proton", "Sugar"], [epic[0], "Clean", "proton"], [epic[0], "Unknown", "proton"], [epic[0]])))
+check("Vela alone is left out", launch.plugin_wrappers(plugin_home, skip=("Vela",)) == [lsfg])
 check("no plugins dir means no wrappers", launch.plugin_wrappers(pathlib.Path(WORK) / "absent") == [])
 loader = plugin_home / "homebrew/settings/loader.json"
 loader.write_text(json.dumps({"disabled_plugins": ["LSFG"]}))
@@ -657,7 +694,7 @@ with open(os.path.join(os.path.dirname(LIB), "../share/armada/plugin-features"))
     check("the image lists launch.wrapper", "launch.wrapper" in f.read().split())
 
 calls = []
-with patch.object(launch, "plugin_wrappers", lambda: [vela, lsfg]), \
+with patch.object(launch, "plugin_wrappers", lambda **_: [vela, lsfg]), \
         patch.dict(os.environ):
     os.environ.pop(launch.WRAPPED_ENV, None)
     with patch.object(os, "execv", lambda path, argv: calls.append((path, argv, os.environ.get(launch.WRAPPED_ENV)))):
@@ -747,9 +784,9 @@ odin3 = run_device_env("AYN Odin 3")
 check("device-env SM8750 big", odin3.get("ARMADA_BIG_CORES") == "0-7")
 check("device-env SM8750 prime", odin3.get("ARMADA_PRIME_CORES") == "6-7")
 check("device-env SM8750 irq unrestricted", odin3.get("ARMADA_IRQ_CORES") == "''")
-check("device-env non-SM8250 Proton defaults",
+check("device-env Proton defaults",
       odin3.get("ARMADA_PROTON_DEFAULTS") ==
-      "proton_11-arm64:proton-experimental-arm64:proton-cachyos-11.0-arm64")
+      "proton_11-arm64:proton-experimental-arm64")
 thor = run_device_env("AYN Thor")
 check("device-env SM8550 irq littles", thor.get("ARMADA_IRQ_CORES") == "0-2")
 duo = run_device_env("Retroid Pocket Duo")
@@ -783,7 +820,7 @@ check("device-env Pocket DS enables sync suspend",
 pocket5 = run_device_env("Retroid Pocket 5")
 check("device-env SM8250 Proton defaults",
       pocket5.get("ARMADA_PROTON_DEFAULTS") ==
-      "proton-cachyos-11.0-arm64")
+      "proton_11-arm64:proton-experimental-arm64")
 mangmi = run_device_env("MANGMI Air Y Pro")
 check("device-env MANGMI profile",
       mangmi.get("ARMADA_DEVICE_ID") == "mangmi-air-y-pro" and
@@ -1753,6 +1790,17 @@ loaded_state = plugin_tweaks.load_compat_applied()
 check("compat state loads appids and factory default",
       loaded_state == {"appids": ["620"],
                        "protonDefault": "proton-cachyos-11.0-arm64"})
+for damaged in ("{", "[]"):
+    plugin_tweaks.COMPAT_APPLIED_STATE.write_text(damaged, encoding="utf-8")
+    try:
+        plugin_tweaks.load_compat_applied()
+        check(f"damaged compat state {damaged!r} is an error, not a fresh install", False)
+    except ValueError:
+        pass
+plugin_tweaks.COMPAT_APPLIED_STATE.write_text(json.dumps({
+    "appids": ["620", 620, "bad"],
+    "protonDefault": "proton-cachyos-11.0-arm64",
+}), encoding="utf-8")
 compat_writes = []
 real_plugin_call = plugin_tweaks.call
 plugin_tweaks.call = lambda action, **payload: compat_writes.append((action, payload))
